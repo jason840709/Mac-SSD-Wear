@@ -10,10 +10,18 @@
 #import "Power.h"
 #import "Lamp.h"
 
+#ifdef QA
+static BOOL previewMode;
+static long long previewTime;
+#endif
 static NSWindow *window;
 static NSPanel *infoPanel;
-static NSDictionary *pendingDraft;
+static NSDictionary *pendingDraft,*pendingSample;
 static WKWebView *web;
+static BOOL wantsRange,wantsMemory,redEpisode;
+#ifdef QA
+static int qaFullCount,qaMemoryCount,qaSaveCount;
+#endif
 static NSStatusItem *item;
 
 static JSContext *js;
@@ -24,6 +32,11 @@ static BOOL captureRed,ready,running,busy,loading,saveFailed,locked,sleeping,fin
 static long long since,lastRead,lastSmart,lastImport;
 static int generation=0,importGeneration=0;
 static Lamp lamp;
+static NSDictionary *liveMemory;
+static NSTimer *pulse;
+static long long lastHints,redAt;
+static SamplingPlan currentPlan(void);
+static void reschedule(void);
 static dispatch_queue_t worker;
 static NSDictionary *sendPacket(NSDictionary *p);
 static void sample(BOOL manual);
@@ -61,24 +74,59 @@ static void evaluate(NSString *fn,NSDictionary *arg){
     NSString *s=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     [web evaluateJavaScript:[NSString stringWithFormat:@"%@(%@)",fn,s] completionHandler:nil];
 }
-static NSDictionary *lampModel(void){
+static BOOL mainVisible(void){
+    return web&&window.visible&&!window.miniaturized&&!NSApp.hidden;
+}
+static SamplingPlan currentPlan(void){
+    return planFor(mainVisible(),quickPanel.shown&&quickPanel.contentViewController.view.window.visible);
+}
+static void reschedule(void){
+#ifdef QA
+    if(previewMode)return;
+#endif
+    int seconds=running&&!sleeping&&!finished?currentPlan().memory:0;
+    if(pulse.valid&&pulse.timeInterval==seconds)return;
+    [pulse invalidate];pulse=nil;
+    if(!seconds)return;
+    pulse=[NSTimer timerWithTimeInterval:seconds target:NSApp.delegate selector:@selector(tick:) userInfo:nil repeats:YES];
+    pulse.tolerance=.08*seconds;
+    [NSRunLoop.mainRunLoop addTimer:pulse forMode:NSRunLoopCommonModes];
+}
+static NSDictionary *lampModel(BOOL chart){
+    SamplingPlan plan=currentPlan();
+    NSMutableArray *changes=[NSMutableArray new];
+    if(chart)for(int i=1;i<lamp.n;i++){
+        Mark a=lamp.samples[i-1],b=lamp.samples[i];
+        [changes addObject:@[@(a.t),@(b.t),@((b.pages-a.pages)*vm_page_size)]];
+    }
     return @{@"level":@(lamp.color),@"text":running?lampText(lamp.color):UI(@"已暫停監測",@"Paused"),
-             @"bytes":@(lamp.bytes),@"seconds":@(llround(lamp.span/1000.)),@"red":prefs[@"red"]?:@384};
+             @"memory":liveMemory?:@{},@"points":changes,@"every":@(plan.memory),@"diskEvery":@(plan.disk),
+             @"added":@(lamp.added),@"step":@(lamp.step),@"bytes":@(lamp.bytes),@"seconds":@(llround(lamp.span/1000.)),@"red":prefs[@"red"]?:@384};
 }
 static void render(void){
     if(quickPanel.shown)[(SSDPeek*)quickPanel.contentViewController.view refresh];
-    if(!ready||!model)return;
+    if(!ready||!model[@"range"])return;
     NSMutableDictionary *v=[model mutableCopy];
-    v[@"lamp"]=lampModel();v[@"ramBytes"]=@(NSProcessInfo.processInfo.physicalMemory);v[@"pageSize"]=@(vm_page_size);
+    v[@"lamp"]=lampModel(wantsMemory);v[@"ramBytes"]=@(NSProcessInfo.processInfo.physicalMemory);v[@"pageSize"]=@(vm_page_size);
     v[@"saveFailed"]=@(saveFailed||locked);v[@"watching"]=@(stream!=NULL);
     v[@"importing"]=@(loading);v[@"denied"]=@(notificationDenied);
     v[@"login"]=@(SMAppService.mainAppService.status);
     if(feedback)v[@"feedback"]=feedback;
     v[@"language"]=languageMode;
     v[@"location"]=[@"~/Library/Application Support/" stringByAppendingString:recordDir.lastPathComponent];
+#ifdef QA
+    if(previewMode){
+        v[@"location"]=@"~/Library/Application Support/Mac SSD Wear";
+        v[@"login"]=@0;
+    }
+#endif
     if(pendingDraft){v[@"draft"]=pendingDraft;pendingDraft=nil;}
     if(pendingPage)v[@"jump"]=pendingPage;
-    if(pendingSource){v[@"writer"]=pendingSource;pendingSource=nil;}
+    if(pendingSource){
+        v[@"writer"]=pendingSource;
+        if(pendingSample)v[@"writerSample"]=pendingSample;
+        pendingSample=nil;pendingSource=nil;
+    }
     evaluate(@"render",v);feedback=nil;pendingPage=nil;
 }
 static BOOL localFolder(NSString *path){
@@ -133,9 +181,15 @@ static void notify(NSString *message){
 static NSDictionary *sendPacket(NSDictionary *packet){
     if(!js||locked||finished)return nil;
     NSMutableDictionary *p=[packet mutableCopy];
+#ifdef QA
+    if(previewMode&&!p[@"t"])p[@"t"]=@(previewTime);
+#endif
     if(!p[@"t"])p[@"t"]=@(now());
     p[@"english"]=@(useEnglish);
-    p[@"hidden"]=@(web==nil&&!quickPanel.shown&&![p[@"type"] isEqual:@"peek"]);
+    BOOL show=mainVisible()||[p[@"type"] isEqual:@"display"]||[p[@"type"] isEqual:@"query"];
+    p[@"hidden"]=@(!show&&!quickPanel.shown&&![p[@"type"] isEqual:@"peek"]);
+    p[@"compact"]=@(!show&&![p[@"hidden"] boolValue]);
+    p[@"light"]=@(!wantsRange);
     js.exception=nil;
     NSDictionary *r=[[js[@"monitorEvent"] callWithArguments:@[p]] toDictionary];
     if(!r||js.exception){
@@ -146,6 +200,9 @@ locked=YES;running=NO;stopWatch();render();return nil;}
     if([r[@"skip"] boolValue])return r;
     if(r[@"save"]){
         saveFailed=!checkpoint(r[@"save"]);
+#ifdef QA
+        if(!saveFailed)qaSaveCount++;
+#endif
         [js[@"monitorEvent"] callWithArguments:@[@{@"type":@"ack",@"t":p[@"t"],@"ok":@(!saveFailed)}]];
     }
     BOOL changed=running!=[r[@"enabled"] boolValue]||![folder isEqual:r[@"folder"]];
@@ -156,29 +213,46 @@ locked=YES;running=NO;stopWatch();render();return nil;}
     return r;
 }
 static void updateLamp(void){
-    LampColor old=lamp.color;NSDictionary *m=memorySummary();
-    if(!running||sleeping)lamp=(Lamp){0};
-    else lampRead(&lamp,now(),m[@"out"],vm_page_size,[prefs[@"red"] unsignedLongLongValue]*1048576ULL);
+    long long t=now();
+    if(!running||sleeping){lamp=(Lamp){0};liveMemory=nil;}
+    else{
+        liveMemory=memorySummary();
+#ifdef QA
+        qaMemoryCount++;
+#endif
+        lampRead(&lamp,t,liveMemory[@"out"],vm_page_size,[prefs[@"red"] unsignedLongLongValue]*1048576ULL);
+    }
     NSString *txt=running?lampText(lamp.color):UI(@"已暫停監測",@"Paused");
     if(statusDot.level!=lamp.color){statusDot.level=lamp.color;statusDot.needsDisplay=YES;}
-    if(quickPanel.shown)[(SSDPeek*)quickPanel.contentViewController.view refresh];
-    NSString *line=lamp.color?[NSString stringWithFormat:UI(@"%@ · %.0f 秒內 %.1f MiB",@"%@ · %.0f s / %.1f MiB"),txt,lamp.span/1000.,lamp.bytes/1048576.]:txt;
-    if(![item.button.toolTip isEqual:line])item.button.toolTip=line;[item.button setAccessibilityLabel:[@"SSD · " stringByAppendingString:line]];
-    if(lamp.color==Red&&old!=Red){
-        sendPacket(@{@"type":@"red",@"seconds":@(llround(lamp.span/1000.)),@"mib":@(llround(lamp.bytes/1048576.))});
-        captureRed=YES;sample(NO);
+    if(quickPanel.shown)quickPanel.contentViewController.view.needsDisplay=YES;
+    NSString *line=lamp.color?[NSString stringWithFormat:UI(@"%@ · 最近 %.0f 秒 %@",@"%@ · %.0f s · %@"),txt,lamp.step/1000.,ramAmount(lamp.added)]:txt;
+    if(![item.button.toolTip isEqual:line]){
+        item.button.toolTip=line;
+        [item.button setAccessibilityLabel:[@"Mac SSD Wear · " stringByAppendingString:line]];
     }
-    if(old==Red&&lamp.color!=Red)sendPacket(@{@"type":@"green"});
-    evaluate(@"paintLamp",lampModel());
+    // One snapshot per threshold crossing, even if writes stop and restart
+    // several times while the minute total is still above the limit.
+    if(lamp.color==Red&&!redEpisode){
+        redEpisode=YES;
+        sendPacket(@{@"type":@"red",@"t":@(t),@"seconds":@(llround(lamp.span/1000.)),
+                     @"span":@(lamp.span),@"bytes":@(lamp.bytes),@"limit":prefs[@"red"]?:@384,
+                     @"mib":@(llround(lamp.bytes/1048576.))});
+        captureRed=YES;redAt=t;sample(NO);
+    }else if(redEpisode&&!lamp.above){redEpisode=NO;sendPacket(@{@"type":@"green"});}
+    if(mainVisible())evaluate(@"paintLamp",lampModel(wantsMemory));
 }
 static void restart(void){
-    generation++;captureRed=NO;lastRead=0;lastSmart=0;lamp=(Lamp){0};updateLamp();
+    generation++;captureRed=NO;lastRead=0;lastSmart=0;lastHints=0;lamp=(Lamp){0};updateLamp();reschedule();
 }
 static void sample(BOOL manual){
+#ifdef QA
+    if(previewMode)return;
+#endif
     if(!running||busy||sleeping||locked||finished)return;
     int seq=generation;busy=YES;
     BOOL fresh=manual||now()-lastSmart>=300000||now()<lastSmart;
-    BOOL inspect=[prefs[@"hints"] boolValue];
+    BOOL inspect=[prefs[@"hints"] boolValue]&&(manual||captureRed||now()-lastHints>=14500||now()<lastHints);
+    if(inspect)lastHints=now();
     long long previous=lastRead;
     dispatch_async(worker,^{@autoreleasepool{
         NSDictionary *packet=reading(fresh,inspect,previous);
@@ -186,6 +260,12 @@ static void sample(BOOL manual){
             busy=NO;if(finished||seq!=generation||!running||sleeping)return;
             if(fresh)lastSmart=now();
             lastRead=[packet[@"t"] longLongValue];
+#ifdef QA
+            qaFullCount++;
+#endif
+            if(captureRed&&lastRead<redAt){
+                sendPacket(packet);sample(NO);return;
+            }
             if(captureRed){
                 captureRed=NO;
                 NSMutableDictionary *snap=[packet mutableCopy];snap[@"capture"]=@YES;sendPacket(snap);
@@ -200,7 +280,12 @@ static void refreshPower(void){
         NSMutableDictionary *p=[powerLog() mutableCopy];p[@"type"]=@"import";
         dispatch_async(dispatch_get_main_queue(),^{
             loading=NO;
-            if(!finished&&seq==importGeneration&&[prefs[@"imports"] boolValue])sendPacket(p);
+            if(!finished&&seq==importGeneration&&[prefs[@"imports"] boolValue]){
+                sendPacket(p);
+                dispatch_async(dispatch_get_main_queue(),^{
+                    if(!finished&&js)JSGarbageCollect(js.JSGlobalContextRef);
+                });
+            }
             else render();
         });
     }});
@@ -213,7 +298,7 @@ static void message(NSString *title,NSString *details){
 @implementation WearPanelBody
 -(void)drawRect:(NSRect)rect{[NSColor.windowBackgroundColor setFill];NSRectFill(self.bounds);}
 @end
-@interface Monitor:NSObject<NSApplicationDelegate,NSWindowDelegate,WKScriptMessageHandler,WKNavigationDelegate,UNUserNotificationCenterDelegate>
+@interface Monitor:NSObject<NSApplicationDelegate,NSWindowDelegate,NSPopoverDelegate,WKScriptMessageHandler,WKNavigationDelegate,UNUserNotificationCenterDelegate>
 @end
 #ifdef QA
 #import "tests/QA.h"
@@ -251,9 +336,9 @@ static void message(NSString *title,NSString *details){
         line(UI(@"本機簽章，未經 Apple 公證",@"Locally signed · Not notarized by Apple"),246,13,NSFontWeightRegular,YES);
     }else{
         line(UI(@"開發者　Jason Chen",@"Developer  ·  Jason Chen"),190,15,NSFontWeightMedium,NO);
-        line(UI(@"SSD 耗損、寫入來源與記憶體換出",@"SSD wear, write sources and memory swap"),218,13,NSFontWeightRegular,YES);
+        line(UI(@"SSD 耗損、磁碟寫入與記憶體換出",@"SSD wear, write sources and memory swap"),218,13,NSFontWeightRegular,YES);
     }
-    NSString *title=version?UI(@"在 GitHub 查看版本說明 ↗",@"Release notes on GitHub ↗"):@"GitHub  ·  jason840709/Mac-SSD-Wear ↗";
+    NSString *title=version?UI(@"GitHub 已發布版本 ↗",@"Published versions on GitHub ↗"):@"GitHub  ·  jason840709/Mac-SSD-Wear ↗";
     NSButton *link=[NSButton buttonWithTitle:title target:self action:@selector(openProject:)];
     link.bezelStyle=NSBezelStyleRounded;link.tag=version?1:0;link.toolTip=webLocation(version).absoluteString;
     link.frame=NSMakeRect(42,version?57:38,326,34);
@@ -283,7 +368,7 @@ static void message(NSString *title,NSString *details){
     [NSUserDefaults.standardUserDefaults setObject:choice forKey:@"Language"];
 #endif
     [self installMenus];
-    feedback=nil;pendingPage=@"settings";ready=NO;
+    feedback=nil;pendingPage=@"settings";ready=NO;wantsRange=wantsMemory=NO;
     if([request[@"draft"] isKindOfClass:NSDictionary.class])pendingDraft=request[@"draft"];
     [web loadHTMLString:dashboard() baseURL:nil];
     updateLamp();
@@ -315,19 +400,35 @@ static void message(NSString *title,NSString *details){
     if(quickPanel.shown)quickPanel=nil;
     if(!quickPanel){
         quickPanel=[NSPopover new];quickPanel.behavior=NSPopoverBehaviorTransient;
-        quickPanel.animates=NO;
+        quickPanel.animates=NO;quickPanel.delegate=self;
         NSViewController *vc=[NSViewController new];vc.view=[[SSDPeek alloc]initWithTarget:self];
         quickPanel.contentViewController=vc;quickPanel.contentSize=vc.view.frame.size;
     }
     sendPacket(@{@"type":@"peek"});
     [(SSDPeek*)quickPanel.contentViewController.view refresh];
     [quickPanel showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];
-    if(running&&now()-lastRead>4000)sample(NO);
+    reschedule();
+    if(running&&now()-lastRead>1000)sample(NO);
+}
+-(void)popoverDidClose:(NSNotification*)n{reschedule();}
+-(void)windowDidMiniaturize:(NSNotification*)n{reschedule();}
+-(void)windowDidDeminiaturize:(NSNotification*)n{[self resumeDisplay];}
+-(void)applicationDidHide:(NSNotification*)n{reschedule();}
+-(void)applicationDidUnhide:(NSNotification*)n{[self resumeDisplay];}
+-(void)resumeDisplay{
+    reschedule();
+    if(!mainVisible())return;
+    sendPacket(@{@"type":@"display"});
+    if(running&&now()-lastRead>2000)sample(NO);
 }
 -(void)openDrive:(id)sender {pendingPage=@"health";[self show:nil];}
 -(void)openLive:(id)sender {pendingPage=@"live";[self show:nil];}
 -(void)openOverview:(id)sender {pendingPage=@"home";[self show:nil];}
--(void)openWriter:(NSButton*)sender {pendingSource=sender.identifier;pendingPage=@"live";[self show:nil];}
+-(void)openWriter:(NSButton*)sender {
+    // Preserve the clicked interval during WebKit startup and new samples.
+    pendingSample=[model[@"last"]isKindOfClass:NSDictionary.class]?model[@"last"]:nil;
+    pendingSource=sender.identifier;pendingPage=@"live";[self show:nil];
+}
 -(void)show:(id)sender {
     if(quickPanel.shown)[quickPanel close];
     if(!web){
@@ -350,13 +451,13 @@ static void message(NSString *title,NSString *details){
     [window makeKeyAndOrderFront:nil];
     if(@available(macOS 14.0,*)){[NSApp activate];}else [NSApp activateIgnoringOtherApps:YES];
 #endif
-    sendPacket(@{@"type":@"display"});
+    [self resumeDisplay];
 }
 -(void)showMemory:(id)sender {pendingPage=@"memory";[self show:nil];}
 -(void)showSettings:(id)sender {pendingPage=@"settings";[self show:nil];}
 -(void)windowWillClose:(NSNotification*)n {
     ready=NO;[web.configuration.userContentController removeScriptMessageHandlerForName:@"monitor"];
-    web.navigationDelegate=nil;window.contentView=nil;web=nil;
+    web.navigationDelegate=nil;window.contentView=nil;web=nil;wantsRange=wantsMemory=NO;model=nil;reschedule();
     if(![prefs[@"background"] boolValue]){[NSApp terminate:nil];return;}
 #ifndef QA
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -371,7 +472,8 @@ static void message(NSString *title,NSString *details){
 -(void)tick:(id)sender {
     if(!running||sleeping)return;
     updateLamp();
-    if(!lastRead||now()-lastRead>=(web?14000:29000)||now()<lastRead)sample(NO);
+    reschedule();
+    if(!lastRead||now()-lastRead>=currentPlan().disk*1000-300||now()<lastRead)sample(NO);
     if([prefs[@"imports"] boolValue]&&now()-lastImport>=4*3600000)refreshPower();
 }
 -(void)toggle:(id)sender {
@@ -384,7 +486,7 @@ static void message(NSString *title,NSString *details){
     [self show:nil];return YES;
 }
 -(void)applicationWillTerminate:(id)n {
-    stopWatch();if(!locked)sendPacket(@{@"type":@"quit"});finished=YES;closeStore();
+    stopWatch();if(!locked)sendPacket(@{@"type":@"quit"});finished=YES;reschedule();closeStore();
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     if(item)[NSStatusBar.systemStatusBar removeStatusItem:item];
 }
@@ -398,6 +500,20 @@ static void message(NSString *title,NSString *details){
     if(!messageObj.frameInfo.isMainFrame||messageObj.webView!=web)return;
     NSDictionary *m=messageObj.body;if(![m isKindOfClass:NSDictionary.class])return;
     NSString *op=m[@"type"];
+    if([op isEqual:@"visibleRange"]){
+        wantsRange=[m[@"active"]boolValue];wantsMemory=[m[@"memory"]boolValue];
+        if(wantsMemory)evaluate(@"paintLamp",lampModel(YES));
+        return;
+    }
+    if([op isEqual:@"query"])wantsRange=YES;
+    if([op isEqual:@"reference"]&&[m[@"key"]isKindOfClass:NSString.class]){
+        JSValue *ref=[js[@"driveSourceLink"]callWithArguments:@[m[@"key"]]];
+        if(ref.isString){
+            NSURL *url=[NSURL URLWithString:ref.toString];
+            if([url.scheme isEqual:@"https"])[NSWorkspace.sharedWorkspace openURL:url];
+        }
+        return;
+    }
     if([op isEqual:@"brandMenu"]){[self brandMenu:nil];return;}
     if([op isEqual:@"language"]){[self applyLanguage:m];return;}
     if([op isEqual:@"ready"]){
@@ -454,7 +570,7 @@ static void message(NSString *title,NSString *details){
     }else if([op isEqual:@"unwatch"])sendPacket(@{@"type":@"folder",@"path":@""});
     else if([op isEqual:@"clear"]){
         NSAlert *a=[NSAlert new];a.icon=driveMark();a.messageText=UI(@"清除所有監測紀錄？",@"Clear all history?");
-        a.informativeText=UI(@"將清除寫入量、程序排行、警報與大檔紀錄，並停止匯入系統紀錄。被監看的檔案與 macOS 系統紀錄都會保留。",@"This removes write totals, process rankings, alerts and large file records. It also stops history imports. Your files and macOS records are preserved.");
+        a.informativeText=UI(@"將清除寫入量、程序排行、警報與大檔紀錄，並關閉「匯入 macOS 系統紀錄」。受監看的檔案和 macOS 的原始紀錄都會保留。",@"This removes write totals, process rankings, alerts and large file records. It also turns off “Import macOS history”. Your files and macOS records are preserved.");
         [a addButtonWithTitle:UI(@"取消",@"Cancel")];[a addButtonWithTitle:UI(@"清除紀錄",@"Clear history")].hasDestructiveAction=YES;
         [a beginSheetModalForWindow:window completionHandler:^(NSModalResponse response){
             if(response==NSAlertSecondButtonReturn){importGeneration++;sendPacket(@{@"type":@"clear"});restart();sample(YES);}
@@ -476,7 +592,19 @@ static void message(NSString *title,NSString *details){
     dir=[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"TestRecords"];
 #endif
     NSDictionary *store=localFolder(dir.stringByDeletingLastPathComponent)&&(![NSFileManager.defaultManager fileExistsAtPath:dir]||localFolder(dir))?loadStore(dir):nil;
-    js=[JSContext new];[js evaluateScript:resource(@"engine.js")];
+    js=[JSContext new];
+    [js evaluateScript:resource(@"endurance.js")];
+    [js evaluateScript:resource(@"engine.js")];
+#ifdef QA
+    previewMode=[NSProcessInfo.processInfo.arguments containsObject:@"--preview"];
+    NSDictionary *fixture=nil;
+    if(previewMode){
+        [js evaluateScript:resource(@"fixtures.js")];
+        fixture=[[js[@"makePreview"]callWithArguments:@[]]toDictionary];
+        if(!fixture[@"state"]||!fixture[@"t"])exit(93);
+        store=fixture[@"state"];previewTime=[fixture[@"t"]longLongValue];
+    }
+#endif
     if(!store||!sendPacket(@{@"type":@"load",@"state":store})){
 #ifdef QA
         exit(23);
@@ -506,10 +634,17 @@ static void message(NSString *title,NSString *details){
     NSNotificationCenter *nc=NSWorkspace.sharedWorkspace.notificationCenter;
     [nc addObserver:self selector:@selector(willSleep:) name:NSWorkspaceWillSleepNotification object:nil];
     [nc addObserver:self selector:@selector(didWake:) name:NSWorkspaceDidWakeNotification object:nil];
+#ifdef QA
+    if(previewMode){
+        for(NSDictionary *packet in fixture[@"packets"])sendPacket(packet);
+        liveMemory=fixture[@"mem"];
+        lampRead(&lamp,previewTime-60000,@100,16384,384*1048576ULL);
+        for(int i=1;i<=60;i++)lampRead(&lamp,previewTime-60000+1000*i,@(i<5?100:2178),16384,384*1048576ULL);
+        [self show:nil];runQA(self);return;
+    }
+#endif
     restart();[self show:nil];sample(YES);refreshPower();
-    NSTimer *timer=[NSTimer timerWithTimeInterval:5 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
-    timer.tolerance=.2;[NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{sample(NO);});
+    reschedule();
 #ifdef QA
     runQA(self);
 #endif

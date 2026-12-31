@@ -48,8 +48,32 @@ static NSString *diskFingerprint(id serial,NSString *name,NSNumber *capacity) {
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(data.bytes,(CC_LONG)data.length,digest);
     return [[NSData dataWithBytes:digest length:16] base64EncodedStringWithOptions:0];
 }
+// Read only non-unique hardware labels. Do not bridge the full controller
+// dictionary to the dashboard. Identification fields can differ by supplier.
+static NSString *hardwareLabel(id value){
+    if(![value isKindOfClass:NSString.class])return nil;
+    NSString *s=[value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if(!s.length||s.length>80||[s rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound)return nil;
+    return s;
+}
+static NSString *systemLabel(const char *key){
+    char buf[128]={0};size_t len=sizeof(buf)-1;
+    if(sysctlbyname(key,buf,&len,NULL,0))return nil;
+    return hardwareLabel([NSString stringWithUTF8String:buf]);
+}
+static NSDictionary *flashLabels(NSDictionary *controller){
+    if(![controller isKindOfClass:NSDictionary.class])return @{};
+    NSMutableDictionary *info=[NSMutableDictionary new];
+    NSString *vendor=hardwareLabel(controller[@"vendor-name"]),*type=hardwareLabel(controller[@"nand-marketing-name"]);
+    if(vendor)info[@"vendor"]=vendor;
+    if(type)info[@"type"]=type;
+    NSNumber *bits=controller[@"default-bits-per-cell"];
+    if([bits isKindOfClass:NSNumber.class]&&bits.intValue>=1&&bits.intValue<=4)info[@"bits"]=bits;
+    return info;
+}
 static NSArray *disks(BOOL health){
-    static NSMutableDictionary *cache;
+    static NSMutableDictionary *cache,*chips;
+    if(!chips)chips=[NSMutableDictionary new];
     if(!cache)cache=[NSMutableDictionary new];
     NSMutableArray *result=[NSMutableArray new];
     io_iterator_t it=0;
@@ -62,7 +86,12 @@ static NSArray *disks(BOOL health){
         uint64_t uid=0;
         IORegistryEntryGetRegistryEntryID(driver,&uid);
         NSString *key=@(uid).stringValue;
+        NSDictionary *chip=chips[key];
         for(int i=0;i<10;i++){
+            if(!chip){
+                NSDictionary *labels=flashLabels(prop(node,@"Controller Characteristics"));
+                if(labels.count)chip=labels;
+            }
             NSDictionary *pc=prop(node,@"Protocol Characteristics"),*dc=prop(node,@"Device Characteristics");
             location=location?:pc[@"Physical Interconnect Location"];
             model=model?:dc[@"Product Name"];
@@ -92,6 +121,7 @@ static NSArray *disks(BOOL health){
         NSNumber *bytes=prop(driver,@"Statistics")[@"Bytes (Write)"];
         if(bytes)d[@"bytes"]=bytes;
         if(inside){
+            if(chip.count){chips[key]=chip;d[@"flash"]=chip;}
             NSString *identity=diskFingerprint(serial,model,d[@"capacity"]);
             if(identity)d[@"identity"]=identity;
         }
@@ -129,7 +159,13 @@ static NSDictionary *memorySummary(void){
             m[@"inUse"]=@(anon+wired+compressed);
         }
     }
-    if(!sysctlbyname("vm.swapusage",&swap,&len,NULL,0))m[@"used"]=@(swap.xsu_used);
+    if(!sysctlbyname("vm.swapusage",&swap,&len,NULL,0)&&swap.xsu_total>=swap.xsu_used){
+        m[@"used"]=@(swap.xsu_used);
+        m[@"allocated"]=@(swap.xsu_total);
+    }
+    int pressure=0;len=sizeof(pressure);
+    if(!sysctlbyname("kern.memorystatus_vm_pressure_level",&pressure,&len,NULL,0)&&
+       (pressure==1||pressure==2||pressure==4))m[@"pressure"]=@(pressure);
     return m;
 }
 // Examine only descriptor metadata. Do not open the files or save names, paths, argv or environment.
@@ -172,7 +208,13 @@ static NSString *bundleName(NSString *path){
     return @"";
 }
 static NSDictionary *processes(BOOL inspect, long long since){
-    static NSDictionary *last;
+    // Recheck names on every new write, exec name change, PID reuse and
+    // periodically for idle processes. Keep labels only, never paths or argv.
+    static NSDictionary *last,*labels;
+    static long long refreshed;
+    long long t=now();
+    if(!since||t<refreshed||t-refreshed>=60000){labels=nil;refreshed=t;}
+    NSMutableDictionary *nextLabels=[NSMutableDictionary new];
     NSMutableDictionary *raw=[NSMutableDictionary new],*values=[NSMutableDictionary new];
     int capacity=proc_listallpids(NULL,0)+256;
     if(capacity<1||capacity>200000)return @{};
@@ -184,21 +226,29 @@ static NSDictionary *processes(BOOL inspect, long long since){
         int pid=pids[i];
         struct rusage_info_v4 u={0};
         if(pid<=0||proc_pid_rusage(pid,RUSAGE_INFO_V4,(rusage_info_t*)&u))continue;
-        char name[256]={0},buf[PROC_PIDPATHINFO_MAXSIZE]={0};
-        if(proc_name(pid,name,sizeof(name)-1)<=0)continue;
-        NSString *exe=[NSString stringWithUTF8String:name];if(!exe.length)continue;
         NSString *key=[NSString stringWithFormat:@"%d-%llu",pid,u.ri_proc_start_abstime];
         struct proc_bsdshortinfo b={0};
-        proc_pidinfo(pid,PROC_PIDT_SHORTBSDINFO,0,&b,sizeof(b));
-        NSString *path=proc_pidpath(pid,buf,sizeof(buf))>0?[NSString stringWithUTF8String:buf]:nil;
-        NSString *app=path.length?bundleName(path):@"";
-        if(path.lastPathComponent.length&&(![path containsString:@"/.local/share/claude/versions/"]))exe=path.lastPathComponent;
-        NSString *lower=exe.lowercaseString;
-        if(!app.length&&[@[@"claude",@"codex",@"agy",@"gemini",@"ollama",@"cursor-agent",@"claude-code"] containsObject:lower])app=exe;
-        if(!app.length&&[path containsString:@"/.local/share/claude/versions/"]){app=@"claude";exe=@"claude";}
+        BOOL gotInfo=proc_pidinfo(pid,PROC_PIDT_SHORTBSDINFO,0,&b,sizeof(b))==sizeof(b);
+        b.pbsi_comm[sizeof(b.pbsi_comm)-1]=0;
+        NSString *comm=gotInfo?[NSString stringWithUTF8String:b.pbsi_comm]:nil;
+        NSArray *prev=last[key],*cached=labels[key];
+        NSString *exe=nil,*app=nil;
+        if(cached&&prev&&[comm isEqual:cached[0]]&&u.ri_diskio_byteswritten==[prev[1] unsignedLongLongValue]){
+            exe=cached[1];app=cached[2];nextLabels[key]=cached;
+        }else{
+            char name[256]={0},buf[PROC_PIDPATHINFO_MAXSIZE]={0};
+            if(proc_name(pid,name,sizeof(name)-1)<=0)continue;
+            exe=[NSString stringWithUTF8String:name];if(!exe.length)continue;
+            NSString *path=proc_pidpath(pid,buf,sizeof(buf))>0?[NSString stringWithUTF8String:buf]:nil;
+            app=path.length?bundleName(path):@"";
+            BOOL cli=[path containsString:@"/.local/share/claude/versions/"];
+            if(path.lastPathComponent.length&&!cli)exe=path.lastPathComponent;
+            if(!app.length&&[@[@"claude",@"codex",@"agy",@"gemini",@"ollama",@"cursor-agent",@"claude-code"] containsObject:exe.lowercaseString])app=exe;
+            if(!app.length&&cli){app=@"claude";exe=@"claude";}
+            if(comm.length&&u.ri_proc_start_abstime)nextLabels[key]=@[comm,exe,app];
+        }
         NSMutableDictionary *entry=[@{@"key":key,@"pid":@(pid),@"pp":@(b.pbsi_ppid),@"name":exe,@"app":app,@"b":@(u.ri_diskio_byteswritten),@"mem":@(u.ri_phys_footprint),@"start":@(u.ri_proc_start_abstime)} mutableCopy];
         raw[@(pid)]=entry;
-        NSArray *prev=last[key];
         if(inspect&&since&&prev&&u.ri_diskio_byteswritten>[prev[1] unsignedLongLongValue]){
             entry[@"inc"]=@(u.ri_diskio_byteswritten-[prev[1] unsignedLongLongValue]);[busy addObject:entry];
         }
@@ -223,11 +273,14 @@ static NSDictionary *processes(BOOL inspect, long long since){
         if([owner isEqual:@"agy"])owner=@"Antigravity CLI";
         values[e[@"key"]]=@[owner,e[@"b"],e[@"name"],relation,e[@"mem"],e[@"hint"]?:@[],e[@"pid"]];
     }
-    last=values;
+    labels=nextLabels;last=values;
     return values;
 }
 static NSDictionary *systemContext(void){
     NSMutableDictionary *d=[NSMutableDictionary new];
+    static NSDictionary *machine;
+    if(!machine)machine=@{@"model":systemLabel("hw.model")?:@"",@"chip":systemLabel("machdep.cpu.brand_string")?:@""};
+    d[@"machine"]=machine;
     struct timeval boot={0};size_t size=sizeof(boot);
     int mib[2]={CTL_KERN,KERN_BOOTTIME};
     if(!sysctl(mib,2,&boot,&size,NULL,0)&&boot.tv_sec>0)

@@ -344,6 +344,136 @@ header #refresh{order:2}header #toggle{order:3}
 :lang(en) .driveFacts .withIcon{white-space:normal}
 :lang(en) #header .flex{min-width:0}
 @media(max-width:950px){:lang(en) #memSummary .ramSpec>.value{font-size:19px}:lang(en) .diskName h2{font-size:13px}:lang(en) .writer b{font-size:12px}}
+/* Keep the four time scopes and twin gauges legible at the minimum width. */
+#stats,:lang(en) #stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+#stats .headline{padding-inline:clamp(10px,1.35vw,22px);justify-content:flex-start}
+#stats .headline:first-child{padding-left:0}
+#stats .headline:last-child{padding-right:0}
+#stats .headline .value{font-size:clamp(23px,2.7vw,35px)}
+#stats .headline small{font-size:12px;line-height:1.35}
+#stats .headline .withIcon{white-space:normal}
+.runStatus b{white-space:nowrap}
+#pointInfo{position:fixed;z-index:30;pointer-events:none;max-width:min(330px,calc(100vw - 16px));border-radius:10px;border:1px solid var(--line);color:var(--fg);background:var(--surface);box-shadow:0 4px 18px #0002,0 1px 4px #0002;padding:7px 12px;font-variant-numeric:tabular-nums}
+#pointInfo small{font-size:12px;color:var(--sub)}
+#pointInfo strong{font-size:16px}
+#sources .rankHead{position:sticky;top:var(--header);z-index:4;background:var(--bg);padding:4px 0 6px}
+#rankDomain{font-size:14px}
+#rankTime,.detailTime{font-variant-numeric:tabular-nums}
+#subtotal{margin-top:6px}
+.rankHeader{padding-bottom:9px;gap:3px}
+#counterNote{margin-top:9px}
+#scope{max-width:54%}
+#detail .sourceHeading{position:sticky;top:-16px;padding:8px 0;background:var(--surface);z-index:2}
+#detail .sourceHeading h2{overflow-wrap:anywhere}
+#home .dial.dual .dialText strong{font-size:clamp(13px,1.56vw,17px)}
+#memSummary .dial.dual .dialText strong{font-size:19px}
+.dialLegend>.radialKey,.ramSpec .radialKey{display:flex;align-items:center;gap:5px;flex-wrap:wrap;line-height:1.65;color:var(--fg);white-space:normal}
+.radialKey i{border:2px solid;border-radius:50%;width:9px;height:9px;flex:none}
+.radialKey span{font-weight:500}
+#memSummary .radialKey{font-size:15px;line-height:1.7}
+#memSummary,:lang(en) #memSummary{grid-template-columns:auto minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:14px}
+#memSummary .swapNow{min-width:0}
+#memSummary .lamp{white-space:normal}
+#memSummary .swapNow .value{font-size:clamp(20px,2.4vw,26px)}
+#ramParts{display:flex;flex-wrap:wrap;gap:4px 15px;color:var(--sub);font-size:12px}
+.memoryCaption{margin-top:8px}
+.swapDefinition{font-size:13px;margin-top:8px;color:var(--fg)}
+#memory .explain small,.logHelp small,.cadence small{margin-top:6px}
+#memory .explain,#alertList,#events{margin-top:12px}
+#memory .pair{gap:32px}
+#memory .entry b{white-space:nowrap}
+#alerts{max-width:1120px}
+#alerts .event{padding:16px 0;border-bottom:1px solid var(--line)}
+.event .moment{font-size:13px;color:var(--sub)}
+.event .reason{display:flex;gap:10px;align-items:center;margin-block:6px}
+.event .reason>svg{color:var(--warn)}
+.event h2{font-size:16px}
+.event .logData{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding-top:6px}
+#alerts .logData .entry{padding:5px 0;min-height:34px}
+.event .logData h3{margin-bottom:2px}
+.event .logData .entry b{white-space:nowrap}
+.event .logData .entry{gap:6px}
+#alertList details[open]{padding-bottom:6px}
+#alertList details summary{padding:8px 0}
+.logHelp{padding:10px 0}
+.cadence{padding:6px 0 10px}
+.cadence .line{display:grid;grid-template-columns:1.4fr 1fr 1fr;margin:6px 0}
+.cadence .line>*:nth-child(n+2){text-align:right}
+.cadence .line:has(b){border-bottom:1px solid var(--line);padding-bottom:6px}
+#home .dialLegend small{line-height:1.4;font-size:12px}
+#home .dialLegend>.radialKey{font-size:13px}
+#home .overviewColumns{grid-template-columns:minmax(0,1.8fr) minmax(284px,1fr)}
+#memSummary .ramSpec{min-width:0}
+#memory .pair .entry b{font-weight:500}
+#home .gaugeCard>svg{margin-left:-8px}
+#home .gaugeCard{gap:12px}
+#home .column>.line{flex-wrap:wrap}
+.healthProof,.healthMethod{margin-top:10px}
+.healthMethod .line,.healthProof .line{flex-wrap:wrap;margin:5px 0}
+.healthMethod small,.healthProof small{margin-top:5px}
+.lifeNote small{line-height:1.55}
+.wear{align-items:center}
+#driveInfo .driveFacts{grid-template-columns:1.05fr 1.12fr .93fr .90fr}
+#driveInfo .driveFacts .value{font-size:clamp(19px,2.25vw,26px)}
+#driveInfo .driveFacts .withIcon{white-space:normal}
+#driveInfo .limitRow strong{white-space:normal;text-align:right;font-size:16px}
+#driveInfo .deviceMeta{line-height:1.45;color:var(--mute);font-size:12.5px}
+#driveInfo .diagnostics span,#driveInfo .diagnostics strong{overflow-wrap:anywhere}
+#driveInfo .identity h2{overflow-wrap:anywhere}
+#driveInfo .identity .withIcon{flex-shrink:0}
+#driveInfo .signal{padding:8px 0;color:var(--warn)}
+@media(max-width:1030px){
+ #home .overviewColumns{grid-template-columns:minmax(0,1.65fr) minmax(235px,1fr);gap:16px}
+ #home .dialLegend>.radialKey,#home .dialLegend small{font-size:11.5px;gap:3px}
+ #memSummary,:lang(en) #memSummary{gap:10px}
+ #memSummary .radialKey{font-size:13px;gap:4px}
+ #memSummary .dial.dual .dialText strong{font-size:16px}
+ #home .gaugeCard{gap:8px}
+ #analysisButton{font-size:14px}
+ #home #writerMode button{font-size:12px;padding-inline:7px}
+ #home .diskName h2{font-size:14px}
+ #stats .headline .value{font-size:clamp(20px,2.6vw,26px)}
+ .runStatus b{font-size:11px}
+ #filters button{padding-inline:6px}
+ #periods button{padding-inline:8px}
+ #sources .rankHead{padding-block:4px}
+ #sources .rankHeader{padding-bottom:5px}
+ #scope{max-width:48%}
+ .event .logData{gap:14px}
+ #alerts .event .logData .entry{flex-wrap:nowrap}
+ #driveInfo .identity{gap:9px}
+ #detail .sourceHeading{top:-12px}
+}
+@media(max-width:865px){
+ #stats .headline small,:lang(en) #stats .headline small{font-size:11px}
+ #home .dialLegend>.radialKey{font-size:11px}
+ #memSummary .radialKey{font-size:12px}
+ #memSummary .ramSpec small,.swapNow small{font-size:11px}
+ #memSummary .swapNow .value{font-size:19px}
+ #alerts .event .logData{grid-template-columns:1fr}
+ #home .column>.line{gap:4px}
+ h1{font-size:19px}
+ .runStatus{padding-left:6px}
+ .runStatus b{font-size:10.5px}
+ #memoryBtn{font-size:12px}
+}
+.scenario+small{margin:3px 0 12px}
+#driveInfo .limitRow{margin-top:4px}
+#driveInfo .healthMethod .referenceRow{font-size:13px}
+#driveInfo .healthMethod h3{margin-block:10px 5px}
+#driveInfo .healthMethod .referenceRow .grow{min-width:120px}
+#home .dialLegend>.radialKey{font-weight:500}
+@media(max-width:900px){.dialLegend small{letter-spacing:-.2px}}
+#binUnit{white-space:nowrap}
+#rankScope{margin-bottom:5px;font-size:12px}
+#rankScope:empty{display:none}
+.probe.pointActive i{opacity:1;z-index:2}
+.trendGrid:not(.byDay) .probe.pointActive i{width:11px;height:11px}
+.trendGrid:not(.byDay) .probe.pointActive:before{content:"";position:absolute;top:0;bottom:0;left:var(--cx);width:1px;background:currentColor;opacity:.4}
+.miniHit.pointActive:after{content:"";border-radius:50%;background:currentColor;width:7px;height:7px;display:block}
+#alertList details:not([open]){padding-bottom:0}
+@media(min-width:866px){#alerts .logData>.eventData{border-left:1px solid var(--line);padding-left:18px}}
+#memory .pair{padding-bottom:10px}
 </style>
 </head>
 <body>
@@ -367,9 +497,9 @@ header #refresh{order:2}header #toggle{order:3}
 </div>
 <div class="overviewColumns beneath">
 <div class="column">
-<div class="line"><button class="sectionLink" id="analysisButton">寫入來源 <span>›</span></button><div class="segments" id="writerMode"></div></div>
+<div class="line"><button class="sectionLink" id="analysisButton">程式寫入 · 所有磁碟 <span>›</span></button><div class="segments" id="writerMode"></div></div>
 <div id="writers"></div>
-<div class="line"><small id="writerSpan"></small><button id="toHistory" class="link">系統紀錄 ›</button><button class="link" id="toNow">程序明細 ›</button></div>
+<div class="line"><small id="writerSpan"></small><button id="toHistory" class="link">macOS 紀錄 ›</button><button class="link" id="toNow">程序明細 ›</button></div>
 </div>
 <button id="diskSummary" title="SSD 健康度"></button>
 </div>
@@ -378,13 +508,15 @@ header #refresh{order:2}header #toggle{order:3}
 <div class="line wrap sourceTitle"><div class="segments" id="dataMode"></div><small id="scope"></small></div>
 <div class="line wrap"><div id="periods" class="segments"></div><div class="flex"><label class="calendar"><span>選擇日期…</span><input type="date" id="onDate" aria-label="選擇日期"></label><button id="sync">更新系統紀錄</button></div></div>
 
-<div class="line plotCaption"><h2 id="plotLabel"></h2><button class="link" id="deselect">顯示全部時段</button><strong id="total"></strong></div>
+<small id="counterNote" hidden></small><div class="line plotCaption"><div class="flex"><h2 id="plotLabel"></h2><small id="binUnit"></small></div><button class="link" id="deselect">顯示全部時段</button><strong id="total"></strong></div>
 <div id="historyPlot"></div><div class="line wrap"><div id="hover" class="inspect"></div><small id="partial" hidden>空心點代表未全程監測</small></div>
-<details id="readMore"><summary>統計與資料範圍</summary><div id="chartFoot"><small id="method"></small><small id="periodNote"></small><div id="contextInfo" class="note"></div></div></details><div class="split"><div><div class="line wrap"><div id="filters" class="segments"></div><input id="find" type="search" placeholder="搜尋來源" aria-label="搜尋來源或程序"></div><div id="subtotal" class="note gapTop"></div><div id="ranking" class="list"></div></div>
+<details id="readMore"><summary>統計與資料範圍</summary><div id="chartFoot"><small id="method"></small><small id="periodNote"></small><div id="contextInfo" class="note"></div></div></details><div class="split"><div><div class="rankHead"><div class="line wrap rankHeader"><h2 id="rankDomain"></h2><small id="rankTime"></small></div><div class="line wrap"><div id="filters" class="segments"></div><input id="find" type="search" placeholder="搜尋來源" aria-label="搜尋來源或程序"></div><div id="subtotal" class="note" aria-live="polite"></div></div><small id="rankScope"></small><div id="ranking" class="list"></div></div>
 <div id="detail" class="detail"></div></div>
 </section>
 <section hidden id="memory">
 <div id="memSummary"></div>
+<div class="line wrap memoryCaption"><div id="ramParts"></div><small>內圈為交換檔，容量由 macOS 自動調整。</small></div>
+<p class="swapDefinition">換出是指 macOS 把部分記憶體資料暫存到啟動磁碟。交換檔仍占用空間時，也可能已經停止換出。</p>
 <div class="line wrap gapTop"><h2>記憶體換出量</h2><div id="swapMode" class="segments"></div></div>
 <div id="swapPlot"></div><div id="swapRead" class="inspect"></div>
 <div class="line wrap"><small id="swapSource"></small></div>
@@ -392,25 +524,40 @@ header #refresh{order:2}header #toggle{order:3}
 <div><h2 id="peakLabel">近 7 天換出高峰</h2><div id="swapHistory"></div></div></div>
 <div class="block" id="redEvent" hidden></div>
 <details class="explain"><summary>燈號與記憶體換出說明</summary><div class="legend" id="legend"></div>
-<small>每 5 秒檢查一次，計算最近約 60 秒的換出量。綠燈只代表最近沒有新增換出。其他程式仍可能寫入 SSD。灰燈代表監測暫停、資料不足，或讀不到換出資料。</small>
-<small>已用交換空間是目前占用的容量。換出量由新增的換出頁數換算，不能當成 SSD 的實際寫入量。</small></details>
+<small>燈號只看最近一次取樣。灰燈代表已暫停或還沒有可比較的讀數。綠燈時，其他程式仍可能寫入 SSD。</small>
+<small>macOS 會綜合可用記憶體、快取和換出速率等資訊。RAM 還沒用滿，也可能發生換出。</small>
+<small>換出量按記憶體頁數估算。壓縮和磁碟快取都會影響實際寫入量。</small>
+<small>外圈顯示實體 RAM 的使用比例。內圈顯示交換檔已用量占目前配置容量的比例。macOS 可再調整交換檔的容量。</small></details>
 </section>
 <section hidden id="health"><div id="driveInfo"></div></section>
-<section hidden id="alerts"><h2>警報紀錄</h2><small>保留最近 100 筆。同一類警報每小時最多記錄並通知一次。</small><div id="alertList"></div>
-<div class="block"><div class="line wrap"><h2>大檔紀錄</h2><div class="flex"><button class="link" id="toFileLimit"></button><button id="chooseFolder">選擇資料夾…</button></div></div><p class="note" id="watchNote"></p><div id="fileList"></div></div></section>
+<section hidden id="alerts"><div class="line wrap"><div class="segments" id="logMode"></div><small id="logCount" aria-live="polite"></small></div>
+<div id="events"><div id="alertList"></div>
+<details class="logHelp"><summary>記錄與通知方式</summary>
+<small>每次達到門檻就記錄一次。回到門檻以下後再達標，會新增一筆。同類通知每小時最多一次。</small>
+<small>保留期限內最多顯示最近 100 筆警報。3.1 版每小時只記一次同類警報，當時省略的事件無法補回。</small></details></div>
+<div class="block" id="largeFiles" hidden><div class="line wrap"><h2>大檔紀錄</h2><div class="flex"><button class="link" id="toFileLimit"></button><button id="chooseFolder">選擇資料夾…</button></div></div><p class="note" id="watchNote"></p><div id="fileList"></div></div></section>
 <section hidden id="settings">
 <div class="field languageRow"><label for="language">語言</label><select id="language"><option value="auto">跟隨系統</option><option value="zh-Hant" lang="zh-Hant">繁體中文</option><option value="en" lang="en">English</option></select></div>
 <form id="preferences">
 <div class="line"><h2>監測方式</h2><small>切換後立即生效，不必按儲存</small></div>
 <div id="switches"></div>
+<details class="cadence"><summary>更新頻率與容量單位</summary>
+<div class="line"><b>顯示狀態</b><b>RAM 與燈號</b><b>磁碟與程序</b></div>
+<div class="line"><span>選單列面板</span><span>1 秒</span><span>3 秒</span></div>
+<div class="line"><span>主視窗</span><span>1 秒</span><span>5 秒</span></div>
+<div class="line"><span>背景</span><span>2 秒</span><span>30 秒</span></div>
+<small>以上是預定間隔。SMART 約每 5 分鐘讀取，macOS 歷史紀錄約每 4 小時匯入。睡眠期間暫停。</small>
+<small>RAM 與交換檔採用二進位換算。1 MB 為 1,048,576 位元組，1 GB 為 1,073,741,824 位元組（1 GiB）。磁碟和檔案以 10 億位元組為 1 GB。</small>
+</details>
 <div class="field"><div>登入時自動開啟<small id="loginHint"></small></div><button type="button" id="login">開啟</button></div>
-<div class="line saveBar"><h2>警報與保留天數</h2><button class="primary" type="submit" id="save">儲存數值</button></div><div><small>修改後須按「儲存數值」。紅燈依最近 60 秒的換出量判斷，其他警報填 0 即可關閉。</small><div id="redSetting"></div><div id="limits" class="fields"></div></div>
+<div class="line saveBar"><h2>警報與保留天數</h2><button class="primary" type="submit" id="save">儲存以下數值</button></div><div><small>紅燈提醒你記憶體大量換出。寫入量、溫度、耗損和大檔門檻填 0，即可停用對應的警報。</small><div id="redSetting"></div><div id="limits" class="fields"></div></div>
 
 <div class="block"><div class="line"><h2>大檔監看</h2><div class="flex"><button type="button" id="unwatch">停止監看</button><button type="button" id="folder">選擇資料夾…</button></div></div><p class="wide" id="folderName"></p><div id="fileLimits" class="fields"></div>
-<small>只記錄所選資料夾及子資料夾的檔案變動。移入、覆寫或短暫存在的檔案可能漏記。</small></div>
+<small>只查看所選資料夾及子資料夾內的大小變化。達到門檻時，會儲存路徑、大小與時間。短暫存在的檔案可能漏記。</small></div>
 <div class="block"><div class="line"><h2>本機資料</h2><button type="button" id="clear" class="danger">清除紀錄…</button></div>
 <div id="retention"></div><small>縮短保留天數會移除過期紀錄。資料只留在這台 Mac，每 30 分鐘自動存檔。</small><small class="mono" id="recordLocation"></small></div>
 </form>
 </section></main>
+<div id="pointInfo" role="tooltip" hidden></div>
 <script>/*SOURCES*/</script><script>/*UI*/</script>
 </body></html>

@@ -23,10 +23,11 @@ fi
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
 if [[ "$name" == *QA ]];then
+  cp tests/fixtures.js "$app/Contents/Resources/"
   plutil -replace CFBundleIdentifier -string io.github.jason840709.MacSSDWear.qa "$app/Contents/Info.plist"
 fi
 cp -R en.lproj zh-Hant.lproj "$app/Contents/Resources/"
-cp LICENSE Dock.icns Drive.png engine.js "$app/Contents/Resources/"
+cp LICENSE Dock.icns Drive.png endurance.js engine.js "$app/Contents/Resources/"
 /usr/bin/awk '/^<script>\/\*SOURCES\*\//{print "<script>";while ((getline line < "language.js")>0)print line;while ((getline line < "sources.js")>0)print line;while ((getline line < "visual.js")>0)print line;while ((getline line < "ui.js")>0)print line;print "</script>";next}1' dashboard.html > "$app/Contents/Resources/dashboard.html"
 grep -q 'function render(m)' "$app/Contents/Resources/dashboard.html"
 xcrun clang -fobjc-arc -Os -Wall -Werror -mmacosx-version-min=13.0 "${options[@]}" main.m \

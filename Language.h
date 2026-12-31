@@ -25,5 +25,5 @@ static inline NSString *buildNumber(void){
     return NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"]?:@"";
 }
 static inline NSURL *webLocation(BOOL version){
-    return [NSURL URLWithString:version?[ProjectURL stringByAppendingFormat:@"/releases/tag/v%@",releaseNumber()]:ProjectURL];
+    return [NSURL URLWithString:version?[ProjectURL stringByAppendingString:@"/releases"]:ProjectURL];
 }

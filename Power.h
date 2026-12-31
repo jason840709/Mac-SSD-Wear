@@ -25,7 +25,15 @@ static NSMutableData *unpack(NSString *path){
     uint8_t *bytes=data.mutableBytes;bytes[18]=bytes[19]=1;
     return data;
 }
+// Match the local clock hours used in engine.js, including fractional UTC offsets.
+static long long localBucket(long long t){
+    NSTimeInterval stamp=t/1000.;
+    NSInteger offset=[NSTimeZone.localTimeZone secondsFromGMTForDate:[NSDate dateWithTimeIntervalSince1970:stamp]];
+    long long shift=(offset%3600)*1000LL;
+    return (t+shift)/3600000*3600000-shift;
+}
 static NSDictionary *powerLog(void){
+    const long long fineSince=now()-25*3600000LL;
     NSString *dir=@"/private/var/db/powerlog/Library/BatteryLife",*archive=[dir stringByAppendingPathComponent:@"Archives"];
     NSMutableArray *paths=[NSMutableArray new];
     for(NSString *name in [[NSFileManager.defaultManager contentsOfDirectoryAtPath:archive error:NULL] sortedArrayUsingSelector:@selector(compare:)]){
@@ -67,12 +75,16 @@ static NSDictionary *powerLog(void){
             NSString *uid=[NSString stringWithFormat:@"%lld-%lld-%lld-%@-%lld",a,b,sqlite3_column_int64(q,2),key,bytes];
             if([seen containsObject:uid]){duplicates++;continue;}[seen addObject:uid];
             // Assign an entire interval to its ending hour. Retain the real interval boundaries for peaks.
-            long long h=(b-1)/3600000*3600000;
+            long long h=localBucket(b-1);
             NSString *k=@(h).stringValue;
             if(!buckets[k])buckets[k]=[@{@"t":@(h),@"start":@(a),@"end":@(b),@"apps":[NSMutableDictionary new]}mutableCopy];
             NSMutableDictionary *row=buckets[k],*apps=row[@"apps"];
             row[@"start"]=@(MIN(a,[row[@"start"] longLongValue]));
             row[@"end"]=@(MAX(b,[row[@"end"] longLongValue]));
+            if(b>fineSince){
+                if(!row[@"tail"])row[@"tail"]=[NSMutableArray new];
+                [row[@"tail"]addObject:@[key,@(bytes),@(a),@(b)]];
+            }
             NSArray *old=apps[key];
             long long sum=[old[0] longLongValue]+bytes;
             apps[key]=bytes>[old[1] longLongValue]?@[@(sum),@(bytes),@(a),@(b)]:@[@(sum),old[1],old[2],old[3]];
@@ -98,10 +110,14 @@ static NSDictionary *powerLog(void){
     }
     NSNumber *prior=nil;
     for(NSNumber *stamp in [swap.allKeys sortedArrayUsingSelector:@selector(compare:)]){
-        long long t=stamp.longLongValue,h=(t-1)/3600000*3600000;
+        long long t=stamp.longLongValue,h=localBucket(t-1);
         NSMutableDictionary *r=buckets[@(h).stringValue];
         long long pageDiff=[swap[stamp][0] longLongValue]-[swap[prior?:stamp][0] longLongValue];
         if(r && prior && t-prior.longLongValue<=3900000 && pageDiff>=0){
+            if(t>fineSince){
+                if(!r[@"swapTail"])r[@"swapTail"]=[NSMutableArray new];
+                [r[@"swapTail"]addObject:@[prior,stamp,@(pageDiff)]];
+            }
             r[@"pages"]=@(pageDiff+[r[@"pages"] longLongValue]);
             if(!r[@"peakOut"]||pageDiff>[r[@"peakOut"] longLongValue]){
                 r[@"peakOut"]=@(pageDiff);r[@"from"]=prior;r[@"to"]=stamp;

@@ -4,9 +4,9 @@ const index=new Map();
 function identify(keys,title,group,work,check){
   for(const key of keys.split('|'))index.set(key.toLowerCase(),{title,group,work,check});
 }
-identify('com.openai.codex|ChatGPT|Codex','ChatGPT／Codex','AI',tr('桌面 App 和它啟動的工具可能共用同一組紀錄。'),tr('可到「寫入來源」查看子程序。codex 是開發工具，名稱含 Renderer 的程序負責顯示畫面。'));
-identify('com.openai.chat|com.openai.sky.dive','ChatGPT','AI',tr('OpenAI 的桌面版 App。'),tr('可對照開啟語音或傳送檔案的時段。'));
-identify('com.anthropic.claudefordesktop|Claude','Claude','AI',tr('這組紀錄可能包含 Claude 桌面版、背景服務與開發工具。'),tr('「寫入來源」會分開列出子程序，可看寫入主要來自哪一個。'));
+identify('com.openai.codex|Codex','Codex','AI',tr('桌面 App 和它啟動的工具可能共用同一組紀錄。'),tr('可在「磁碟寫入來源」查看子程序。codex 負責開發工作，Renderer 負責顯示畫面。'));
+identify('com.openai.chat|com.openai.sky.dive|ChatGPT','ChatGPT','AI',tr('OpenAI 的桌面版 App。'),tr('可對照開啟語音或傳送檔案的時段。'));
+identify('com.anthropic.claudefordesktop|Claude','Claude','AI',tr('這組紀錄可能包含 Claude 桌面版、背景服務與開發工具。'),tr('在「磁碟寫入來源」查看哪個子程序寫入最多。'));
 identify('Claude Code|claude-code','Claude Code','AI',tr('Claude 的命令列開發工具。'),tr('可對照執行腳本、編輯專案或處理長對話的時段。'));
 identify('Codex CLI',tr('Codex 命令列工具'),'AI',tr('從終端機或其他 App 啟動的 Codex 工具。'),tr('請對照工作時段和程序名稱。'));
 identify('Antigravity CLI',tr('Antigravity 命令列工具'),'AI',tr('從終端機或其他 App 啟動的 Antigravity 工具。'),tr('請對照工作時段和程序名稱。'));

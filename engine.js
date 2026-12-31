@@ -1,4 +1,5 @@
 'use strict';
+const evidence=typeof module!=='undefined'?require('./endurance'):driveEvidence;
 const H=3600000,GB=1e9;
 const defaults={hour:10,day:60,temp:70,wear:90,big:2,growth:2,tbw:0,days:200,red:384,notify:false,background:true,imports:true,hints:true};
 function settings(o={}){
@@ -32,7 +33,13 @@ function add(m,k,n){m[k]=(m[k]||0)+n}
 function bounds(t,scale){
   const d=day(t),m=week(t);
   switch(scale){
-    case 'hour':return Array.from({length:25},(_,i)=>hour(t)+(i-23)*H);
+    case 'one':
+    case 'hour':{
+      const width=scale==='one'?H:24*H,step=scale==='one'?300000:H;
+      const start=t-width,edges=[start];
+      for(let a=hour(start);a<t;a+=step)if(a>start)edges.push(a);
+      return [...edges,t];
+    }
     case 'week':return Array.from({length:28},(_,i)=>shift(m,(i-26)*7));
     case 'month':return Array.from({length:8},(_,i)=>month(t,i-6));
     case 'day':return Array.from({length:15},(_,i)=>shift(d,i-13));
@@ -44,13 +51,14 @@ function bounds(t,scale){
 function alertText(text,english){
  if(!english||typeof text!=='string')return text;
  return text
-   .replace(/^最近一小時，內建 SSD 記錄到的寫入量已達 (.+) GB。$/,'Internal SSD writes in the last hour reached $1 GB.')
-   .replace(/^今天內建 SSD 記錄到的寫入量已達 (.+) GB。$/,'Internal SSD writes today reached $1 GB.')
+   .replace(/^最近一小時，內建 SSD 記錄到的寫入量已達 (.+) GB。$/,'Recorded internal SSD writes in the last hour reached $1 GB.')
+   .replace(/^今天內建 SSD 記錄到的寫入量已達 (.+) GB。$/,'Recorded internal SSD writes since midnight reached $1 GB.')
    .replace(/^記憶體大量換出，最近 (.+) 秒已換出 (.+) MiB。$/,'Heavy swap activity. $2 MiB swapped out in $1 seconds.')
    .replace(/^監看資料夾出現 (.+) GB 的檔案。$/,'A $1 GB file appeared in the watched folder.')
    .replace(/^最近一小時，監看資料夾的檔案共增加約 (.+) GB。$/,'Files in the watched folder grew by about $1 GB in the last hour.')
    .replace(/ 溫度達 (.+) °C。$/,' reached $1 °C.')
    .replace(/ 耗損達 (.+)%。$/,' reached $1% wear.')
+   .replace(/ 回報 SMART 重大警告，請先備份重要檔案。$/,' reported a critical SMART warning. Back up important files.')
    .replace(/ 回報硬體警告，請先備份重要檔案。$/,' reported a hardware warning. Back up important files.')
    .replace(/^最近一小時寫入 (.+) GB$/,'Last hour: $1 GB written')
    .replace(/^今天已寫入 (.+) GB$/,'Today: $1 GB written')
@@ -59,20 +67,115 @@ function alertText(text,english){
    .replace(/ 回報 NVMe 警告，請先備份重要檔案。$/,' reported an NVMe warning. Back up important files.')
    .replace(/ 溫度達 (.+) °C$/,' reached $1 °C.').replace(/ 耗損達 (.+)%$/,' reached $1% wear.');
 }
+// Minute totals are needed only where a moving boundary cuts through a clock hour.
+// Never spread an old hourly observation over minutes that were never measured.
+function mergeParts(list,entries,f,from,to){
+  const byKey=new Map((list||[]).map(v=>[JSON.stringify([v.name,v.exe,v.rel]),v]));
+  for(const [k,v] of entries){
+    const x=byKey.get(k)||{...v,b:0,peak:0};
+    x.b+=v.b*f;
+    if(v.b>x.peak){x.peak=v.b;x.from=from;x.to=to;x.pid=v.pid}
+    x.hints=[...new Set([...x.hints,...v.hints])];byKey.set(k,x);
+  }
+  return [...byKey.values()].sort((a,b)=>b.b-a.b).slice(0,150);
+}
+function sliceRow(r,a,b,includeApps=true){
+  if(!r||b<=a)return null;
+  if(a<=r.t&&b>=r.t+H||r.start>=a&&r.stop<=b&&r.ms>0)return r;
+  const row={t:a,b:0,ms:0,procMs:0,ext:0,ems:0,apps:[],detail:[]};
+  const writers=dict();
+  for(const m of r.minutes||[]){
+    if(m.start<a||m.stop>b)continue;
+    row.start??=m.start;row.stop=m.stop;
+    row.ms+=m.ms;row.b+=m.b;row.procMs+=m.procMs;
+    row.ext+=m.ext;row.ems+=m.ems;
+    if(m.pages!=null)row.pages=(row.pages||0)+m.pages;
+    if(includeApps){
+      for(const [key,n] of m.apps)add(writers,key,n);
+      if(m.detail)row.detail.push(...m.detail);
+    }
+  }
+  if(row.start==null)return null;
+  row.apps=rank(writers);
+  return row;
+}
+function recordMinute(r,a,b,elapsed,amount,ext,pages,proc,writers,details,from,to){
+  const list=r.minutes??=[];
+  for(let start=a;start<b;){
+    const minute=Math.floor(start/60000),stop=Math.min(b,(minute+1)*60000),dt=stop-start;
+    let m=list.at(-1);
+    if(!m||Math.floor(m.start/60000)!==minute||start<m.stop){
+      m={start,stop,b:0,ms:0,procMs:0,ext:0,ems:0,apps:[]};list.push(m);
+    }
+    m.stop=stop;
+    if(amount!==null){m.b+=amount*dt/elapsed;m.ms+=dt}
+    if(ext!==null){m.ext+=ext*dt/elapsed;m.ems+=dt}
+    if(pages!==null)m.pages=(m.pages||0)+pages*dt/elapsed;
+    if(proc)m.procMs+=dt;
+    const apps=Object.assign(dict(),Object.fromEntries(m.apps));
+    for(const [key,n] of writers)add(apps,key,n*dt/elapsed);
+    m.apps=Object.entries(apps);
+    if(details.length)m.detail=mergeParts(m.detail,details,dt/elapsed,from,to);
+    start=stop;
+  }
+}
+// PowerLog attributes an interval to its end. At the leading edge of a
+// rolling window use individual records when available, never the whole hour.
+function systemSlice(source,h,a,b){
+  if(!source||b<=a)return null;
+  if(h>=a&&source.end<=b)return source;
+  if(!source.tail)return source.start>=a&&source.end<=b?source:null;
+  const x={apps:dict(),start:Infinity,end:0};
+  for(const [key,n,from,to] of source.tail){
+    if(to<=a||to>b)continue;
+    const previous=x.apps[key]||[0,0,0,0];
+    x.apps[key]=n>previous[1]?[previous[0]+n,n,from,to]:[previous[0]+n,...previous.slice(1)];
+    x.start=Math.min(x.start,from);x.end=Math.max(x.end,to);
+  }
+  for(const [from,to,pages] of source.swapTail||[]){
+    if(to<=a||to>b)continue;
+    x.pages=(x.pages||0)+pages;
+    if(pages>(x.peakOut||0)){
+      x.peakOut=pages;x.from=from;x.to=to;
+      if(source.to===to)x.memory=source.memory;
+    }
+  }
+  return x.end>0?x:null;
+}
+function visibleAlert(r,english){
+  // 3.1 stored a sentence, not a numeric event. Decode known messages on
+  // display without editing the original record or inventing an old limit.
+  if(r.key==='swap'){
+    const old=r.message?.match(/最近 ([\d.]+) 秒已換出 ([\d.]+) MiB/);
+    const window=r.window||(old?Number(old[1])*1000:null),bytes=r.bytes??(old?Number(old[2])*1048576:null);
+    if(window>0&&bytes!=null){
+      const mb=+(bytes/1048576).toFixed(1),seconds=Math.max(1,Math.round(window/1000));
+      const message=english?'Heavy swap-outs · '+mb+' MB in '+seconds+'s':'記憶體大量換出 · '+seconds+' 秒內換出 '+mb+' MB';
+      return {...r,window,bytes,message};
+    }
+  }
+  const message=alertText(r.message,english);
+  if(!english&&r.key==='growth')return {...r,message:message.replace('監看資料夾的檔案共增加約','監看資料夾內的檔案增量合計約')};
+  return {...r,message};
+}
 function createMonitor(){
   let english=false;
-  let recentRAM=[],s,prev,drives=[],state='baseline',changes=[],sizes=new Map(),active=new Set(),notes=[],recent=[],samples=[],touched=new Set(),wipe=false,dirty=false,lastSave=0;
+  let recentRAM=[],s,prev,drives=[],state='baseline',changes=[],sizes=new Map(),active=new Set(),notes=[],samples=[],touched=new Set(),wipe=false,dirty=false,lastSave=0;
   let query={mode:'live',scale:'hour',at:null},latest=0,mem={},system={},count=0,ram=[],imp=null;
   function row(h){return s.rows[h]||(s.rows[h]={t:h,b:0,ms:0,apps:[],detail:[]})}
   function touch(h){dirty=true;touched.add(+h)}
-  function reset(){prev=null;recent=[];changes=[];sizes.clear();active.clear();samples=[];state='baseline';ram=[];mem={};count=0;recentRAM=[]}
-  function alert(t,key,message,on=true){
+  function reset(){prev=null;changes=[];sizes.clear();active.clear();samples=[];state='baseline';ram=[];mem={};count=0;recentRAM=[]}
+  function alert(t,key,message,on=true,extra={}){
     if(!on){active.delete(key);return}
     if(active.has(key))return;
     active.add(key);
-    const last=s.alerts.find(r=>r.key===key);
-    if(last&&t>=last.t&&t-last.t<H)return;
-    s.alerts.unshift({t,key,message});s.alerts.length=Math.min(100,s.alerts.length);notes.push(message);dirty=true;
+    // A recovery followed by a new crossing is always recorded. Only the
+    // notification is rate limited. The two policies must never share a gate.
+    const last=s.notified[key];
+    s.alerts.unshift({t,key,message,...extra});s.alerts.length=Math.min(100,s.alerts.length);dirty=true;
+    if(s.cfg.notify&&(!Number.isFinite(last)||t<last||t-last>=H)){
+      s.notified[key]=t;notes.push(visibleAlert(s.alerts[0],english).message);
+    }
   }
   function totals(a){return Object.fromEntries((a||[]).map(d=>[d.id,d.bytes]))}
   function deviceKey(d){
@@ -98,20 +201,68 @@ function createMonitor(){
     const end=points.at(-1),start=points[0];
     const days=points.length?(end.t-start.t)/86400000:0;
     const perDay=days>=7&&start.written!=null&&end.written>start.written?(end.written-start.written)/days:null;
-    // Require multiple observations and two percentage point changes. Avoid
-    // extrapolating the initial factory snapshot or stale plateaus.
-    let years=null;
-    if(d.health&&new Set(points.map(p=>day(p.t))).size>=10&&days>=30&&end.used<100&&end.used-start.used>=2){
-       years=(100-end.used)*days/(end.used-start.used)/365.2425;
+    const estimates=evidence.forecast(d,points),hardware=evidence.match(d,system);
+    const years=estimates.years;
+    return {...device,stable:!!key,points,hardware,estimates,profile:profile||{date:'',tbw:0},years,perDay};
+  }
+  // Compare only monotonically increasing counters on the same boot and drive
+  // set. A saved reading lets us bridge a quit or sleep without inventing any
+  // per-app attribution. Explicit pause, clear and counter resets set a floor.
+  let currentCounter=null;
+  function rollCounter(t,counters){
+    const h=hour(t),ids=Object.keys(counters).sort(),boot=system.boot;
+    currentCounter=null;
+    if(!ids.length||!Number.isFinite(boot)||boot<=0||boot>t||ids.some(k=>!Number.isFinite(counters[k])||counters[k]<0))return;
+    const id=JSON.stringify(ids),sum=ids.reduce((n,k)=>n+counters[k],0);
+    const old=s.counter;
+    if(old&&Math.abs(old.boot-boot)<1000&&(t<old.t||old.id!==id||delta(counters,old.values)===null))s.floor=t;
+    currentCounter=s.counter={t,boot,id,values:counters,sum};
+    const rowNow=row(h),marks=rowNow.marks??=[];
+    if(rowNow.boot!==undefined&&(Math.abs(rowNow.boot-boot)>=1000||rowNow.drivers!==id))marks.length=0;
+    rowNow.boot=boot;rowNow.drivers=id;
+    if(!marks.length||t<marks.at(-1)[0]||Math.floor(t/60000)!==Math.floor(marks.at(-1)[0]/60000)){
+      marks.push([t,sum]);touch(h);
     }
-    return {...device,stable:!!key,points,profile:profile||{date:'',tbw:0},years,perDay};
+  }
+  function measured(a,b){
+    const v={b:0,ms:0,start:null,stop:null};
+    for(let h=hour(a);h<b;h+=H){
+      const r=sliceRow(s.rows[h],Math.max(a,h),Math.min(h+H,b),false);
+      if(!r?.ms)continue;
+      v.b+=r.b;v.ms+=r.ms;v.start??=r.start||h;v.stop=r.stop||Math.min(h+H,b);
+    }
+    return v;
+  }
+  function rolling(end,width){
+    const start=end-width,c=currentCounter,observed=measured(start,end);
+    let first=null,origin='samples',result=observed;
+    if(c&&c.t===end){
+      const floor=Math.max(start,s.floor||0);
+      if(c.boot>=floor&&end>c.boot){first=[c.boot,0];origin='boot'}
+      else for(let h=hour(floor);h<=end;h+=H){
+        const r=s.rows[h];
+        if(!r?.marks||Math.abs(r.boot-c.boot)>=1000||r.drivers!==c.id)continue;
+        first=r.marks.find(([at,n])=>at>=floor&&at>=c.boot&&at<end&&n<=c.sum);
+        if(first){origin='counters';break}
+      }
+      if(first){
+        const before=measured(start,first[0]);
+        const count=before.b+c.sum-first[1],ms=before.ms+end-first[0];
+        if(ms>=observed.ms&&ms<=width&&count>=0){
+          result={b:count,ms,start:before.start??first[0],stop:end};
+        }else origin='samples';
+      }
+    }
+    return {...result,from:start,to:end,observed:observed.ms,tracked:observed.b,origin,
+      complete:result.ms>=width-60000&&result.stop===end&&result.stop-result.start<=result.ms+1500};
   }
   function sample(p){
     const {t}=p,c=s.cfg;
     drives=p.drives||[];mem=p.mem||{};system=p.system||{};latest=t;
     for(const drive of drives)recordWear(drive,t);
     let counters=totals(drives),other=totals(p.other),procs=p.procs||{},elapsed=t-(prev?.t||0);
-    const valid=prev&&elapsed>0&&elapsed<=45000;
+    rollCounter(t,counters);
+    const valid=prev&&elapsed>0&&elapsed<=45000&&(!prev.boot||!system.boot||Math.abs(prev.boot-system.boot)<1000);
     const amount=valid?delta(counters,prev.counters):null;
     const ext=valid&&!(p.other||[]).length&&!Object.keys(prev.other).length?0:valid?delta(other,prev.other):null;
     const pages=valid&&Number.isFinite(mem.out)&&mem.out>=prev.out?mem.out-prev.out:null;
@@ -127,7 +278,7 @@ function createMonitor(){
       const hit=s.alerts.find(v=>v.key==='swap'&&t-v.t>=0&&t-v.t<20000&&!v.ram);
       if(hit){hit.ram=ram.slice(0,5);hit.growth=growth.slice(0,3);hit.span=t-base.t;hit.observed=t;dirty=true}
     }
-    if(!valid||amount===null){recent=[];samples=[]}
+    if(!valid||amount===null){samples=[]}
     if(valid){
       const writers=dict(),detail=dict();
       for(const [id,[name,val,exe,rel,,hints,pid]] of Object.entries(procs)){
@@ -141,43 +292,56 @@ function createMonitor(){
         const v=detail[k]||(detail[k]={name,exe:exe||name,rel:rel||'process',b:0,hints:[],pid});
         v.b+=n;v.hints=[...new Set(v.hints.concat(hints||[]))];
       }
+      const writerRows=Object.entries(writers),detailRows=Object.entries(detail),proc=count>0&&Object.keys(prev.procs).length>0;
       for(let a=prev.t;a<t;){
         const h=hour(a),end=Math.min(t,h+H),f=(end-a)/elapsed,r=row(h);
+        recordMinute(r,a,end,elapsed,amount,ext,pages,proc,writerRows,detailRows,prev.t,t);
         if(amount!==null){r.start=r.start||a;r.stop=end;r.b+=amount*f;r.ms+=end-a}
         if(ext!==null){r.ext=(r.ext||0)+ext*f;r.ems=(r.ems||0)+end-a}
         if(pages!==null){r.pages=(r.pages||0)+pages*f;r.pms=(r.pms||0)+end-a}
-        if(count&&Object.keys(prev.procs).length)r.procMs=(r.procMs||0)+end-a;
+        if(proc)r.procMs=(r.procMs||0)+end-a;
         const app=Object.assign(dict(),Object.fromEntries(r.apps));
-        for(const [name,n] of Object.entries(writers))add(app,name,n*f);
+        for(const [name,n] of writerRows)add(app,name,n*f);
         r.apps=rank(app);
-        const all=new Map((r.detail||[]).map(v=>[JSON.stringify([v.name,v.exe,v.rel]),v]));
-        for(const [k,v] of Object.entries(detail)){
-          const x=all.get(k)||{...v,b:0,peak:0};
-          x.b+=v.b*f;
-          if(v.b>x.peak){x.peak=v.b;x.from=prev.t;x.to=t;x.pid=v.pid}
-          x.hints=[...new Set([...x.hints,...v.hints])];all.set(k,x);
-        }
-        r.detail=[...all.values()].sort((a,b)=>b.b-a.b).slice(0,150);
+        if(detailRows.length)r.detail=mergeParts(r.detail,detailRows,f,prev.t,t);
         if(pages>0&&(!r.spike||r.spike.pages<pages))r.spike={pages,from:prev.t,to:t,ram:ram.slice(0,5)};
         touch(h);a=end;
       }
+      if(p.capture){
+        const event=s.alerts.find(v=>v.key==='swap'&&v.observed===t);
+        if(event){
+          // Retain complete, adjacent disk samples only. The clock of a
+          // process snapshot may trail the memory interrupt by a fraction.
+          const first=event.t-event.window,w=dict();
+          let from=prev.t,internal=amount,external=ext;
+          for(let i=samples.length-1;i>=0;i--){
+            const part=samples[i];
+            if(part.t<first||part.end!==from)break;
+            from=part.t;
+            if(internal!=null)internal+=part.b;
+            if(part.ext==null)external=null;else if(external!=null)external+=part.ext;
+            for(const [k,n] of part.apps)add(w,k,n);
+          }
+          for(const [k,n] of writerRows)add(w,k,n);
+          event.io={from,to:t,internal,other:external,writers:rank(w,5)};
+        }
+      }
       if(amount!==null){
-        recent.push([t,amount]);recent=recent.filter(([at])=>at>t-H);
-        samples.push({t:prev.t,end:t,b:amount,ms:elapsed,apps:rank(writers),detail:Object.values(detail),ext,pages,ram:ram.slice(0,5)});
-        samples=samples.filter(v=>v.end>t-600000).slice(-60);
-        const total=recent.reduce((n,r)=>n+r[1],0);
-        alert(t,'hour','最近一小時，內建 SSD 記錄到的寫入量已達 '+(total/GB).toFixed(2)+' GB。',c.hour>0&&total>=c.hour*GB);
+        samples.push({t:prev.t,end:t,b:amount,ms:elapsed,procMs:proc?elapsed:0,apps:rank(writers),detail:Object.values(detail),ext,pages,ram:ram.slice(0,5)});
+        samples=samples.filter(v=>v.end>t-600000).slice(-210);
+        const window=rolling(t,H),total=window.b;
+        alert(t,'hour','最近一小時，內建 SSD 記錄到的寫入量已達 '+(total/GB).toFixed(2)+' GB。',c.hour>0&&total>=c.hour*GB,{coverage:window.ms});
         const today=liveDay(t).b;
-        alert(t,'day','今天內建 SSD 記錄到的寫入量已達 '+(today/GB).toFixed(2)+' GB。',c.day>0&&today>=c.day*GB);
+        alert(t,'day','今天內建 SSD 記錄到的寫入量已達 '+(today/GB).toFixed(2)+' GB。',c.day>0&&today>=c.day*GB,{coverage:liveDay(t).ms});
       }
     }
     for(const d of drives){
       const a=d.health;if(!a)continue;
       alert(t,'temp'+d.id,d.name+' 溫度達 '+a.temp+' °C。',c.temp>0&&a.temp>=c.temp);
       alert(t,'wear'+d.id,d.name+' 耗損達 '+a.used+'%。',c.wear>0&&a.used>=c.wear);
-      alert(t,'warn'+d.id,d.name+' 回報硬體警告，請先備份重要檔案。',a.warning>0);
+      alert(t,'warn'+d.id,d.name+' 回報 SMART 重大警告，請先備份重要檔案。',a.warning>0);
     }
-    prev={t,counters,other,procs,out:mem.out,ticks:p.ticks};
+    prev={t,counters,other,procs,out:mem.out,ticks:p.ticks,boot:system.boot};
   }
   function liveDay(t){
     const r={b:0,ms:0,start:null,stop:null};
@@ -222,12 +386,14 @@ function createMonitor(){
     let first=Infinity,last=0,ext=0,ems=0,pages=0,hasPages=false,peak=null,known=0,kernel=0,procMs=0;
     const sums=dict(),details=new Map();
     const selected=at!=null&&bars.some(x=>x.t===at)?at:null;
-    for(let h=edges[0],i=0;h<=t&&h<edges[edges.length-1];h+=H){
-      while(i<bars.length&&h>=edges[i+1])i++;
-      const r=s.rows[h],bar=bars[i];
-      if(!r||!bar||(sys?!r.sys:!r.ms&&!r.procMs&&!r.pms))continue;
+    for(const bar of bars)for(let h=hour(bar.t);h<bar.end;h+=H){
+      const original=s.rows[h];
+      if(!original)continue;
+      const r=sys?original:sliceRow(original,Math.max(h,bar.t),Math.min(h+H,bar.end));
+      if(!r||(sys?!r.sys:!r.ms&&!r.procMs&&!r.pms&&!r.pages))continue;
       const take=selected===null||bar.t===selected;
-      const x=sys?r.sys:r;
+      const x=sys?systemSlice(r.sys,h,bar.t,bar.end):r;
+      if(!x)continue;
       const list=sys?Object.entries(x.apps):r.apps;
       const b=sys?list.reduce((v,[k,n])=>v+(k==='com.apple.kernel_task'?0:n[0]),0):r.b;
       if(sys||r.ms){bar.available=true;bar.b+=b;bar.ms+=sys?0:r.ms}
@@ -259,7 +425,8 @@ function createMonitor(){
       }
     }
     const set=bars.filter(r=>r.available&&(selected===null||r.t===selected));
-    return {mode,scale,at:selected,bars,first:Number.isFinite(first)?first:null,last,known,kernel,ext:ems?ext:null,ems,procMs,
+    const chosen=selected==null?null:bars.find(v=>v.t===selected);
+    return {mode,scale,at:selected,bars,from:chosen?.t??edges[0],to:chosen?.end??Math.min(t,edges.at(-1)),first:Number.isFinite(first)?first:null,last,known,kernel,ext:ems?ext:null,ems,procMs,
       pages:hasPages?Math.round(pages):null,peak,apps:rank(sums),parts:[...details.values()].sort((a,b)=>b.b-a.b),
       b:set.length?set.reduce((n,r)=>n+r.b,0):null,ms:set.reduce((n,r)=>n+r.ms,0)};
   }
@@ -269,52 +436,83 @@ function createMonitor(){
     const edges=bounds(t,scale);
     return edges.slice(0,-1).map((a,i)=>{
       const end=Math.min(t,edges[i+1]),v={t:a,end,ms:0,b:0,available:false,pages:null};
-      for(let h=a;h<end;h+=H){
-        const r=system?s.rows[h]?.sys:s.rows[h];if(!r)continue;
+      for(let h=hour(a);h<end;h+=H){
+        const r=system?systemSlice(s.rows[h]?.sys,h,a,end):s.rows[h];if(!r)continue;
         if(!system&&r.ms){v.ms+=r.ms;v.b+=r.b;v.available=true}
         if(r.pages!=null)v.pages=(v.pages||0)+r.pages;
       }
       return v;
     });
   }
-  function view(t){
-    const range=summarize(t,query.mode,query.scale,query.at,query.custom);
+  let weekly=null,weeklyDay=0,prunedHour=null,rangeStart=null;
+  function weeklyHistory(t){
+    // Imported records change only on a sync or a date boundary. Do not merge
+    // every program group for an entire week on each foreground refresh.
+    if(!weekly||weeklyDay!==day(t)){
+      const hist=summarize(t,'power','seven',null);
+      weekly={total:hist.known,bars:hist.bars.map(({t,end,pages})=>({t,end,pages})),apps:hist.apps.slice(0,5),first:hist.first,last:hist.last,kernel:hist.kernel,peak:hist.peak};
+      weeklyDay=day(t);
+    }
+    return {...weekly,bars:weekly.bars.map((r,i)=>i===weekly.bars.length-1?{...r,end:t}:r)};
+  }
+  function quick(t){
+    return {t,latest,state,enabled:s.enabled,system,mem,drives:drives.map(({identity,...d})=>d),
+      lastHour:rolling(latest||t,H),recent:samples.map(({t,end,b,ms})=>({t,end,b,ms})),last:samples.at(-1)||null};
+  }
+  function view(t,light=false){
+    const cursor=latest&&s.enabled&&t>=latest&&t-latest<45000?latest:t;
+    const asOf=query.mode==='power'?t:cursor;
+    const leading=query.scale==='hour'?24*H:query.scale==='one'?H:0;
+    const selected=query.leading&&leading&&asOf-leading<query.limit?asOf-leading:query.at;
+    const range=light?{}:summarize(asOf,query.mode,query.scale,selected,query.custom);
+    if(!light)rangeStart=range.bars[0]?.t;
     range.requestId=query.requestId||0;
-    const today=liveDay(t),hist=query.mode==='power'&&query.scale==='seven'&&query.at==null?range:summarize(t,'power','seven',null);
+    const today=liveDay(t),hist=weeklyHistory(t);
     const full=[];
-    for(let i=1;i<=14;i++){const a=shift(day(t),-i),end=shift(a,1),d=liveDay(end-1);if(d.ms>=(end-a)*.95)full.push(d.b)}
-    const daily=full.length>=3?full.reduce((a,b)=>a+b)/full.length:null;
-    return {t,latest,state,enabled:s.enabled,cfg:s.cfg,folder:s.folder,dropped:s.dropped,drives:drives.map(deviceView),ram,mem,system,count,today,range,daily,completeDays:full.length,
+    for(let i=1;i<=14;i++){const a=shift(day(t),-i),end=shift(a,1),d=liveDay(end-1);if(d.ms>=(end-a)*.95)full.push({t:a,b:d.b})}
+    const daily=full.length>=3?full.reduce((a,r)=>a+r.b,0)/full.length:null;
+    return {t,latest,state,enabled:s.enabled,cfg:s.cfg,folder:s.folder,dropped:s.dropped,drives:drives.map(deviceView),ram,mem,system,count,today,lastHour:rolling(latest||t,H),lastDay:rolling(latest||t,24*H),range,daily,completeDays:full.length,daysInAverage:full.map(r=>r.t),
       diskDays:calendar(t,'seven',false),systemHours:calendar(t,'hour',true),
       recent:samples.map(({t,end,b,ms,pages})=>({t,end,b,ms,pages})),last:samples.at(-1)||null,
-      hist:{total:hist.known,bars:hist.bars.map(({t,end,pages})=>({t,end,pages})),apps:hist.apps.slice(0,5),first:hist.first,last:hist.last,kernel:hist.kernel,peak:hist.peak},imp,big:s.big,alerts:english?s.alerts.map(v=>({...v,message:alertText(v.message,true)})):s.alerts};
+      hist,imp,big:s.big,alerts:s.alerts.map(v=>visibleAlert(v,english))};
   }
   return function dispatch(p){
     const {type,t}=p;notes=[];english=!!p.english;
+    const priorAlert=s?.alerts?.[0];
+    if(['import','load','clear','config'].includes(type))weekly=null;
     if(type==='snapshot')return {snapshot:samples.find(x=>x.t===p.at)||null};
     if(type==='load'){
-      s={enabled:true,wear:{},profiles:{},rows:{},alerts:[],big:[],folder:'',dropped:0,...p.state};
+      s={enabled:true,notified:{},wear:{},profiles:{},rows:{},alerts:[],big:[],folder:'',dropped:0,...p.state};
       if(typeof s.enabled!=='boolean'||typeof s.folder!=='string'||!s.rows||Array.isArray(s.rows)||typeof s.rows!=='object'||!Array.isArray(s.big)||!Array.isArray(s.alerts))throw Error('Invalid history');
       for(const [k,r]of Object.entries(s.rows)){
         if(+k!==r.t||!Number.isFinite(r.b)||r.b<0||!Number.isFinite(r.ms)||!Array.isArray(r.apps)||r.apps.some(a=>!Array.isArray(a)||typeof a[0]!=='string'||!Number.isFinite(a[1])))throw Error('Invalid sample');
         if(!s.version)touch(k);
       }
-      s.cfg=settings(s.cfg);reset();lastSave=t;
+      if(!s.notified||typeof s.notified!=='object')s.notified={};
+      s.cfg=settings(s.cfg);reset();currentCounter=null;lastSave=t;
     }
     if(type==='ack'){if(p.ok){touched.clear();wipe=false;dirty=false;lastSave=t}return {}}
-    if(type==='toggle'){s.enabled=!s.enabled;reset()}
-    if(type==='break'){reset()}
-    if(type==='clear'){s.rows={};s.wear={};s.alerts=[];s.big=[];s.dropped=0;s.cfg.imports=false;touched.clear();wipe=true;imp=null;reset()}
+    if(type==='toggle'){s.enabled=!s.enabled;s.floor=t;currentCounter=null;reset()}
+    if(type==='break'){currentCounter=null;reset()}
+    if(type==='clear'){s.floor=t;currentCounter=null;delete s.counter;s.notified={};s.rows={};s.wear={};s.alerts=[];s.big=[];s.dropped=0;s.cfg.imports=false;touched.clear();wipe=true;imp=null;reset()}
     if(type==='config'){
-      s.cfg=settings({...s.cfg,...p.cfg});active.clear();
+      const next=settings({...s.cfg,...p.cfg});
+      for(const key of active)if(['day','hour','temp','wear','growth'].some(name=>key.startsWith(name)&&s.cfg[name]!==next[name]))active.delete(key);
+      s.cfg=next;
       if(!s.cfg.hints)for(const x of samples)for(const part of x.detail)part.hints=[];
     }
-    if(type==='query'&&['power','live'].includes(p.mode)&&['hour','day','week','month','seven','date'].includes(p.scale))query={requestId:p.requestId||0,mode:p.mode,scale:p.scale,at:p.at??null,custom:p.custom};
+    if(type==='query'&&['power','live'].includes(p.mode)&&['one','hour','day','week','month','seven','date'].includes(p.scale)){
+      const previousStart=rangeStart;
+      const leading=p.at!=null&&p.at===previousStart&&query.mode===p.mode&&query.scale===p.scale&&['hour','one'].includes(p.scale);
+      const step=p.scale==='one'?300000:H;
+      query={requestId:p.requestId||0,mode:p.mode,scale:p.scale,at:p.at??null,custom:p.custom,leading,
+        limit:leading?hour(p.at)+(1+Math.floor((p.at-hour(p.at))/step))*step:null};
+    }
     if(type==='import'&&s.cfg.imports){
       imp={last:p.last,oldest:p.oldest,errors:p.errors,t:t};
       for(const [key,x] of Object.entries(p.rows)){
         const h=+key,r=row(h);
-        if(r.sys&&(r.sys.start<x.start||r.sys.end>x.end||r.sys.start===x.start&&r.sys.end===x.end&&Object.keys(r.sys.apps).length===Object.keys(x.apps).length))continue;
+        if(r.sys&&(r.sys.start<x.start||r.sys.end>x.end||r.sys.start===x.start&&r.sys.end===x.end&&Object.keys(r.sys.apps).length===Object.keys(x.apps).length&&(!x.tail||x.tail.length===r.sys.tail?.length)&&r.sys.pages===x.pages))continue;
         r.sys=x;touch(h);
       }
     }
@@ -328,9 +526,10 @@ function createMonitor(){
       s.profiles[key]={date:p.date,tbw:p.tbw};dirty=true;
     }
     if(type==='folder'){s.folder=p.path;s.dropped=0;changes=[];sizes.clear();active.delete('growth')}
-    if(type==='files'&&(!s.enabled||!s.folder||!files(p)))return {skip:true};
+    if(type==='files'&&(!s.enabled||!s.folder||!files(p)&&s.alerts[0]===priorAlert))return {skip:true};
     if(type==='sample'&&s.enabled)sample(p);
-    if(type==='red'&&s.enabled)alert(t,'swap','記憶體大量換出，最近 '+p.seconds+' 秒已換出 '+p.mib+' MiB。');
+    if(type==='red'&&s.enabled)alert(t,'swap','記憶體大量換出，最近 '+p.seconds+' 秒已換出 '+p.mib+' MiB。',
+      true,{bytes:p.bytes??p.mib*1048576,window:p.span??p.seconds*1000,limit:p.limit??s.cfg.red});
     if(type==='green')active.delete('swap');
     const cutoff=shift(day(t),1-s.cfg.days);
     for(const key of Object.keys(s.wear)){
@@ -338,13 +537,25 @@ function createMonitor(){
       if(!rows.length)delete s.wear[key];
     }
     if(s.dropped<cutoff)s.dropped=0;
-    if(type!=='query'&&type!=='files'){
-      for(const key in s.rows)if(+key<cutoff){delete s.rows[key];touched.delete(+key);dirty=true}
+    if(type!=='query'&&type!=='files'&&(type!=='sample'||hour(t)!==prunedHour)){
+      prunedHour=hour(t);
+      for(const key in s.rows){
+        if(+key<cutoff){delete s.rows[key];touched.delete(+key);dirty=true;continue}
+        const r=s.rows[key];
+        if(r.minutes&&+key+2*H<=t&&r.minutes.some(m=>m.detail)){
+          for(const m of r.minutes)delete m.detail;
+          touch(key);
+        }
+        if(+key+H<=t-24*H&&(r.minutes||r.marks||r.sys?.tail||r.sys?.swapTail)){
+          if(r.sys){delete r.sys.tail;delete r.sys.swapTail}
+           delete r.minutes;delete r.marks;delete r.boot;delete r.drivers;touch(key);
+        }
+      }
       for(const key of ['big','alerts'])s[key]=s[key].filter(r=>r.t>=cutoff);
     }
-    const result={enabled:s.enabled,folder:s.folder,cfg:s.cfg,notice:s.cfg.notify&&notes.length?notes.map(n=>alertText(n,english)).join(' '):null};
-    if((!p.hidden||type==='load')&&type!=='quit')result.view=view(t);
-    if(['config','profile','toggle','clear','folder','quit','break'].includes(type)||notes.length||p.capture||dirty&&(type==='import'||t-lastSave>=1800000||t<lastSave)){
+    const result={enabled:s.enabled,folder:s.folder,cfg:s.cfg,notice:s.cfg.notify&&notes.length?notes.join(' '):null};
+    if((!p.hidden||type==='load')&&type!=='quit')result.view=p.compact?quick(t):view(t,p.light&&type!=='query');
+    if(['config','profile','toggle','clear','folder','quit','break'].includes(type)||s.alerts[0]!==priorAlert||p.capture||dirty&&(type==='import'||t-lastSave>=1800000||t<lastSave)){
       const {rows,...meta}=s;meta.version=2;
       result.save={meta,clear:wipe,cutoff,rows:Object.fromEntries([...touched].filter(h=>rows[h]).map(h=>[h,rows[h]]))};
     }

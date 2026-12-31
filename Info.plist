@@ -8,8 +8,8 @@
 <key>CFBundleDisplayName</key><string>Mac SSD Wear</string>
 <key>CFBundleIconFile</key><string>Dock.icns</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>CFBundleVersion</key><string>5</string>
-<key>CFBundleShortVersionString</key><string>3.1.0</string>
+<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>3.2.0</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hant</string></array>
@@ -17,7 +17,7 @@
 <key>LSMultipleInstancesProhibited</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSDesktopFolderUsageDescription</key><string>只有在「大檔監看」選擇「桌面」時，才會追蹤其中的檔名與大小變動。</string>
-<key>NSDocumentsFolderUsageDescription</key><string>只有在「大檔監看」選擇「文件」資料夾時，才會追蹤其中的檔名與大小變動。</string>
-<key>NSDownloadsFolderUsageDescription</key><string>只有在「大檔監看」選擇「下載項目」時，才會追蹤其中的檔名與大小變動。</string>
+<key>NSDesktopFolderUsageDescription</key><string>選取「桌面」作為監看資料夾後，會檢查檔案大小變化，並記錄達門檻檔案的路徑、大小和時間。</string>
+<key>NSDocumentsFolderUsageDescription</key><string>選取「文件」作為監看資料夾後，會檢查檔案大小變化，並記錄達門檻檔案的路徑、大小和時間。</string>
+<key>NSDownloadsFolderUsageDescription</key><string>選取「下載項目」作為監看資料夾後，會檢查檔案大小變化，並記錄達門檻檔案的路徑、大小和時間。</string>
 </dict></plist>

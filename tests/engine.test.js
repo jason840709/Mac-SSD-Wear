@@ -196,12 +196,204 @@ test('donut denominator contains all known writers but never the kernel or disk 
 test('changing language relabels alerts without modifying stored history',()=>{
  const f=init({cfg:{notify:true}});
  const en=f({type:'red',t,seconds:60,mib:400,english:true});
- assert.match(en.notice,/400 MiB/);
+ assert.match(en.notice,/400 MB/);
  assert.match(en.view.alerts[0].message,/Heavy swap/);
  const zh=f({type:'display',t:t+30,english:false});
  assert.match(zh.view.alerts[0].message,/記憶體大量換出/);
  assert.equal(alertText('最近一小時寫入 3.42 GB',true),'Last hour: 3.42 GB written');
  assert.equal(alertText('Example Drive 耗損達 18%。',true),'Example Drive reached 18% wear.');
  const stored=f({type:'quit',t:t+100,english:true}).save.meta;
- assert.equal(stored.alerts[0].message,zh.view.alerts[0].message);
+ assert.match(stored.alerts[0].message,/400 MiB/);assert.equal(stored.alerts[0].bytes,400*1048576);
 });
+
+const evidence=require('../endurance');
+const sysSample=(at,amount,boot,other={})=>({...sample(at,amount),system:{boot},...other});
+test('a short boot has a direct counter but never 24 hours of invented coverage',()=>{
+ const f=init(),boot=t-6*H;
+ const v=f(sysSample(t,80*G,boot)).view;
+ assert.equal(v.lastDay.b,80*G);assert.equal(v.lastDay.ms,6*H);
+ assert.equal(v.lastDay.observed,0);assert.equal(v.lastDay.origin,'boot');
+ assert.equal(v.lastDay.complete,false);assert.equal(v.lastHour.ms,0);
+ const w=f(sysSample(t+30000,81*G,boot)).view;
+ assert.equal(w.lastHour.b,G);assert.equal(w.lastHour.ms,30000);
+ assert.equal(w.lastDay.b,81*G);assert.equal(w.lastDay.observed,30000);
+});
+test('same-boot checkpoints bridge a quit with no made-up program or rate data',()=>{
+ const boot=t-7*24*H,f=init();f(sysSample(t,6*G,boot));
+ f(sysSample(t+30000,7*G,boot));
+ const cp=f({type:'quit',t:t+30001}).save;
+ const g=init(JSON.parse(JSON.stringify({...cp.meta,rows:cp.rows})),t+H);
+ const v=g(sysSample(t+H,9*G,boot)).view;
+ assert.equal(v.lastHour.b,3*G);assert.equal(v.lastHour.ms,H);assert(v.lastHour.complete);
+ assert.equal(v.lastHour.observed,30000);assert.equal(v.lastHour.tracked,G);
+ assert.equal(v.last,null);assert.equal(v.recent.length,0);assert.equal(v.range.known,0);
+ assert.equal(v.range.b,G);
+});
+test('explicit pause, reset, clear or a different drive cannot bridge counters',()=>{
+ for(const mode of ['pause','reset','clear','drive']){
+  const f=init(),boot=t-72*H;
+  f(sysSample(t,6000,boot));
+  if(mode==='pause'){f({type:'toggle',t:t+2000});f({type:'toggle',t:t+31000})}
+  if(mode==='reset')f(sysSample(t+2000,3,boot));
+  if(mode==='clear')f({type:'clear',t:t+31000});
+  const v=f(sysSample(t+H,9200,boot,mode==='drive'?{drives:[{id:'b',bytes:9200}]}:{})).view;
+  assert(!v.lastHour.complete);assert.notEqual(v.lastHour.b,3200);
+  if(mode==='pause'||mode==='clear')assert.equal(v.lastHour.ms,0);
+ }
+});
+test('small slices of a rolling window include only in-window writes and apps',()=>{
+ const f=init();const a=t-H+16*60000;
+ for(const [offset,b] of [[0,0],[30,100],[60,200],[90,400],[120,500],[150,900]]){
+   f(sample(a+offset*1000,b,{p:['Demo',2*b]}));
+ }
+ const x=q(f,a+60000+H,'live','one');
+ assert.equal(x.b,700);assert.equal(x.ms,90000);assert.deepEqual(x.apps,[['Demo',1400]]);
+ assert.equal(x.from,a+60000);assert.equal(x.to,a+60000+H);
+ assert.equal(x.bars.reduce((n,v)=>n+(v.sources?.Demo||0),0),1400);
+ const r=q(f,a+60000+H,'live','one',x.bars[0].t);
+ assert.equal(r.b,700);assert.equal(r.known,1400);
+});
+test('old unsplittable records are not prorated across a moving cutoff',()=>{
+ const f=init({rows:{[t]:{t,start:t,stop:t+H,b:G,ms:H,apps:[['Old',G]],procMs:H}}});
+ assert.equal(q(f,t+H+60000,'live','one').b,null);
+ assert.equal(q(f,t+H+60000,'live','hour').b,G);
+});
+test('every time scope changes live and system rankings, independent of category',()=>{
+ const rows={},end=+new Date(2026,5,20,13,27),start=hour(end);
+ for(const [i,days]of [0,2,10,33,181,195].entries()){
+  const h=start-days*24*H,b=(1<<i)*G;
+  const app='Writer'+i;
+  rows[h]={t:h,start:h,stop:h+60000,ms:60000,procMs:60000,b,apps:[[app,b*2],['Shared',b]],detail:[{name:'Shared',exe:'Shared',rel:'app',b,hints:[]}],
+   sys:{t:h,start:h,end:h+60000,apps:{[app]:[b*3,b,h,h+60000],Shared:[b*2,b,h,h+60000],'com.apple.kernel_task':[b,b,h,h+60000]}}};
+ }
+ const f=init({rows},end);
+ for(const mode of ['live','power']){
+   let prior=0;
+   for(const scale of ['hour','seven','day','week','month']){
+    const r=q(f,end,mode,scale);
+    const total=r.bars.reduce((n,x)=>n+(x.sources?.Shared||0),0);
+    assert.equal(r.apps.find(([name])=>name==='Shared')[1],total);
+    assert.equal(r.parts.find(x=>x.name==='Shared').b,total);
+    assert.equal(r.known,r.apps.reduce((n,x)=>n+x[1],0));
+    assert(r.known>prior,mode+' '+scale);prior=r.known;
+    const top=r.bars.find(v=>v.available),slice=q(f,end,mode,scale,top.t);
+    assert.equal(slice.from,top.t);assert.equal(slice.to,top.end);assert.equal(slice.b,top.b);
+    assert.equal(slice.apps.find(x=>x[0]==='Shared')[1],top.sources.Shared);
+   }
+   const custom=q(f,end,mode,'date',null,start-10*24*H);
+   assert.deepEqual(custom.apps.map(([n])=>n),['Writer2','Shared']);
+ }
+});
+test('repeated threshold crossings are logged, only notifications are throttled',()=>{
+ const f=init({cfg:{notify:true}});
+ const red=t=>({type:'red',t,seconds:60,mib:460});
+ assert(f(red(t)).notice);assert.equal(f(red(t+1)).view.alerts.length,1);
+ f({type:'green',t:t+5});
+ const b=f(red(t+15000));assert.equal(b.notice,null);assert(b.save);
+ assert.deepEqual(b.view.alerts.map(r=>r.t),[t+15000,t]);
+ f({type:'green',t:t+16000});assert(f(red(t+H+1)).notice);
+ const g=init({cfg:{notify:false}});
+ for(let i=0;i<102;i++){g(red(t+i*1000));g({type:'green',t:t+1+i*1000})}
+ assert.equal(g({type:'display',t:t+110000}).view.alerts.length,100);
+});
+test('RAM at the alert, the growth window, and disk write deltas are distinct',()=>{
+ const f=init();f(sample(t,100,{p:['Demo',20,'Main','app',300]}));
+ f({type:'red',t:t+3800,seconds:58,mib:403,limit:384,span:58400});
+ const event=f({...sample(t+4000,500,{p:['Demo',70,'Main','app',600]},8,800),capture:true}).view.alerts[0];
+ assert.equal(event.t,t+3800);assert.equal(event.observed,t+4000);
+ assert.deepEqual(event.ram,[['Demo',600]]);assert.deepEqual(event.growth,[['Demo',300]]);
+ assert.equal(event.io.internal,400);assert.equal(event.io.other,800);
+ assert.deepEqual(event.io.writers,[['Demo',50]]);assert.equal(event.io.from,t);assert.equal(event.limit,384);
+});
+test('capacity, host model and supplier are not interchangeable with an endurance rating',()=>{
+ const drive={name:'APPLE SSD AP0512Z',capacity:500e9,health:{used:4,written:80e12}};
+ const hw=evidence.match(drive,{machine:{model:'Mac16,10',chip:'Apple M4'}});
+ assert.equal(hw.model,'Mac mini');assert.equal(hw.gb,512);assert(hw.matches[0].same);
+ assert.equal(hw.matches.filter(r=>r.same).length,1);
+ assert.equal(evidence.match({...drive,capacity:1024e9},{}).matches.length,0);
+ assert.equal(evidence.match({...drive,name:'Another 512'},{}).matches.length,0);
+ const a=evidence.forecast(drive,[]);
+ assert.equal(a.years,null);assert.equal(a.scenario.total,2e15);
+ assert.equal(a.scenario.higher,1.6e15);assert.equal(a.scenario.remaining,1.92e15);
+ for(const used of [0,1,100,255])assert.equal(evidence.forecast({health:{used,written:80e12}},[]).scenario,null);
+ assert.equal(evidence.reference('constructor'),null);assert.equal(evidence.reference('https://example.org'),null);
+ for(const x of hw.matches)assert.match(evidence.reference(x.source),/^https:\/\//);
+});
+test('compact popover packets contain no raw drive identity or full history',()=>{
+ const f=init();
+ const d=f({...sample(t,800),drives:[{id:'a',identity:'private',bytes:800}],compact:true}).view;
+ assert(!('identity' in d.drives[0]));assert(!('range' in d));assert('lastHour' in d);
+});
+
+
+test('partial-hour process details are limited to the selected bins',()=>{
+ const f=init(),start=t-37*60000;
+ const p=(time,n,exe='Helper')=>sample(time,n,{q:['Editor',n*2,exe,'parent',100,['cache']]});
+ f(p(start,0));f(p(start+10000,200));f(p(start+20000,250));
+ const a=q(f,t,'live','one');
+ assert.equal(a.known,500);assert.equal(a.parts[0].b,500);
+ assert.equal(a.parts[0].exe,'Helper');assert.deepEqual(a.parts[0].hints,['cache']);
+ const b=a.bars.find(v=>v.sources?.Editor);
+ assert.equal(q(f,t,'live','one',b.t).parts[0].b,500);
+ const old=f({type:'quit',t:t+3*H}).save;
+ assert(!old.rows[hour(start)].minutes.some(m=>m.detail));
+ assert.equal(old.rows[hour(start)].detail[0].b,500);
+});
+test('a partial PowerLog hour is sliced by record end, including swap data',()=>{
+ const from=t+30*60000,until=from+24*H;
+ const r={t,start:t,end:t+H,apps:{A:[600,400,t+1000,t+2000]},pages:45,
+           tail:[['A',400,t+1000,t+2000],['A',200,from-1000,from+1000]],
+           swapTail:[[t,t+500,42],[from-500,from+250,3]]};
+ const f=init({rows:{[t]:{t,ms:0,b:0,apps:[],sys:r}}},until);
+ const a=q(f,until,'power','hour');
+ assert.equal(a.known,200);assert.equal(a.pages,3);
+ assert.equal(a.bars[0].t,from);assert.equal(a.parts[0].b,200);
+ assert.equal(q(f,until+200,'power','hour',from).known,200);
+ assert.equal(q(f,until+2000,'power','hour').known,0);
+});
+test('a red event sums only adjacent measured intervals near the crossing',()=>{
+ const f=init();
+ for(let i=0;i<17;i++)f(sample(t+5000*i,i*100,{p:['Tool',i*30]}));
+ f({type:'red',t:t+84980,seconds:60,mib:390,span:60000});
+ const hit=f({...sample(t+85000,1700,{p:['Tool',510]}),capture:true}).view.alerts[0];
+ assert.equal(hit.io.from,t+25000);assert.equal(hit.io.to,t+85000);
+ assert.equal(hit.io.internal,1200);assert.deepEqual(hit.io.writers,[['Tool',360]]);
+ assert.equal(hit.t,t+84980);assert.equal(hit.observed,t+85000);
+});
+test('boot switches in a short interval never count as a valid disk or process delta',()=>{
+ const f=init();
+ f(sysSample(t,100,t-2*H));const d=f(sysSample(t+8000,700,t+5000)).view;
+ assert.equal(d.last,null);assert.equal(d.lastHour.ms,3000);assert.equal(d.lastHour.b,700);
+ assert.equal(d.lastHour.observed,0);assert.equal(d.lastHour.complete,false);
+});
+test('light display never resends a stale source ranking or raw identity',()=>{
+ const f=init();f(sample(t,0));q(f,t,'power','month');
+ const r=f({...sample(t+3000,G),light:true}).view;
+ assert.equal(r.range.bars,undefined);assert.equal(r.lastHour.b,G);
+ const v=f({type:'query',mode:'live',scale:'hour',t:t+3000,requestId:92,light:true}).view;
+ assert.equal(v.range.requestId,92);assert.equal(v.range.b,G);
+});
+test('legacy alerts preserve timestamps and distinguish file history from current activity',()=>{
+ const alert={t,key:'swap',message:'記憶體大量換出，最近 60 秒已換出 550 MiB。',observed:t+42,ram:[['Demo',2**30]]};
+ const f=init({version:2,alerts:[alert]});
+ const v=f({type:'display',t:t+H}).view.alerts[0];
+ assert.equal(v.t,t);assert.equal(v.observed,t+42);assert.equal(v.window,60000);
+ assert.equal(v.bytes,550*2**20);assert(!v.limit);assert(!v.io);
+ assert(!v.message.includes('MiB'));assert.equal(v.ram[0][1],2**30);
+ assert.deepEqual(f({type:'quit',t:t+H}).save.meta.alerts,[alert]);
+});
+test('units and fixed labels have English equivalents in the shipped dashboard',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=n=>fs.readFileSync(path.join(__dirname,'..',n),'utf8');
+ const labels=JSON.parse(read('language.js').split('const labels=')[1].split(';\nfunction tr')[0]);
+ for(const name of ['ui.js','visual.js','sources.js']){
+   for(const match of read(name).matchAll(/\btr\('([^']+)'\)/g)){
+     if(/[\u3400-\u9fff]/.test(match[1]))assert(Object.hasOwn(labels,match[1]),name+' '+match[1]);
+   }
+ }
+ const html=read('dashboard.html').split('<body>')[1].split('<script>')[0];
+ for(const match of html.matchAll(/>([^<]*[\u3400-\u9fff][^<]*)<|(?:title|placeholder|aria-label)="([^"]*[\u3400-\u9fff][^"]*)"/g)){
+    const label=match[1]||match[2];assert(Object.hasOwn(labels,label),label);
+ }
+});
+

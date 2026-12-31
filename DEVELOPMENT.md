@@ -26,17 +26,32 @@ cd qa
 
 Pass `--english` to start the test in English. In a separate fresh directory, use `--background-test` to check a small file alert and five minutes of background activity. Test output can contain private device, file and process information. Keep test directories out of version control.
 
+Use `--preview` for synthetic screenshots without querying storage activity. Add `--english` for English. Only QA bundles include the synthetic fixture generator. Launch each test in a fresh directory. The previews exercise both color schemes, graph inspection, all dashboard sections, drill-downs and narrow windows.
+
+Use `--resource-test` for CPU, footprint, write counters and sampling counts in the main window, the popover and five minutes of background operation. The popover appears briefly. Add `--long-check` to extend the background run past the normal half-hour checkpoint. The harness compares getrusage against Mach ticks converted with mach_timebase_info. CPU uses one core as 100%. This measures the app process only. WebKit helpers and physical NAND writes are outside its scope.
+
 ## Project layout
 
-- `main.m` manages the AppKit window, menu, WebKit bridge, notifications, login items and folder events. `Language.h` selects the native language. `QuickPanel.h` and `Lamp.h` implement the popover and rolling swap indicator.
+- `main.m` manages the AppKit window, menu, WebKit bridge, notifications, login items and folder events. `Language.h` selects the native language. `QuickPanel.h` and `Lamp.h` implement the popover, adaptive sampling intervals and swap indicator.
 - `Sensors.h` and `smart.h` read block-device counters, NVMe health, memory statistics and processes. Process writes cover all drives. The app uses a local digest of device metadata to avoid joining wear readings from different SSDs.
 - `Power.h` reads retained PowerLog statistics when available. This is an undocumented, version-dependent macOS data source. The app can still collect its own samples when system history is missing.
 - `Store.h` saves SQLite checkpoints. New installations use `~/Library/Application Support/Mac SSD Wear/`. An existing `SSD Monitor` data directory with history is reused to keep earlier records available. Quit the old app before opening the new one.
+- `endurance.js` maps published model identifiers and reference readings, and computes projections. See [methods and sources](HARDWARE.md).
 - `engine.js` runs in JavaScriptCore independently of the main window. `dashboard.html`, `language.js`, `ui.js`, `visual.js` and `sources.js` implement the local dashboard.
 
 ## Interpreting the data
 
-The startup volume's usable size can be smaller than the physical device. Memory use is estimated from non-purgeable anonymous, wired and compressed pages. The swap indicator counts newly swapped pages over approximately 60 seconds. Swap space in use is a separate reading.
+The drive capacity shown by the controller can differ from the size of the startup volume. The app reads IOBlockStorageDriver byte counters and uses saved checkpoints on the same drive set and boot. It keeps minute aggregates for the moving boundary of recent windows, then drops those details after about 25 hours. Older hourly records remain usable. An interrupted session can provide a total from two drive readings even when no program breakdown is available. Explicit pauses, a counter reset and a device change break the comparison.
+
+The light uses the delta in swap-out pages over the latest sample. A positive delta is compared against a rolling total of up to 60 seconds. A quiet sample clears the color immediately. Each crossing of the minute threshold records one event. A fresh crossing requires the minute total to fall below the threshold first. Notifications are throttled separately. RAM, compressed memory and swap follow macOS binary memory units. Drive and file totals use decimal bytes. Swap-out estimates measure pages and may differ from bytes written by the drive.
+
+| View | Memory and light | SSD and processes |
+| --- | --- | --- |
+| Menu bar panel | 1 s | 3 s |
+| Main window | 1 s | 5 s |
+| Hidden, minimized or closed | 2 s | 30 s |
+
+Timers are approximate. Health updates about every five minutes and system history about every four hours. Manual refresh, wake and red events can request earlier samples. The app releases the main WebKit view when the window closes. Scheduling was informed by the separate [memory](https://github.com/exelban/stats/blob/v3.1.6/Modules/RAM/readers.swift) and [disk](https://github.com/exelban/stats/blob/v3.1.6/Modules/Disk/readers.swift) readers in Stats.
 
 The 14-day average of internal writes requires three previous days with at least 95% coverage each. A drive's time to 100% estimated wear is extrapolated only after 30 days, readings on 10 distinct dates and an increase of at least two percentage points. If the user enters a rated write limit, the app can estimate time to that limit from cumulative drive readings spanning at least seven days. Both projections assume a steady workload. Neither predicts a hardware failure.
 

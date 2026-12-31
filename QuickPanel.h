@@ -78,6 +78,21 @@ static NSString *humanBytes(double value){
     if(value>=1e3)return [NSString stringWithFormat:@"%.1f KB",value/1e3];
     return [NSString stringWithFormat:@"%.0f B",value];
 }
+// macOS labels binary memory capacities in GB. Drive writes use decimal GB.
+static NSString *ramAmount(double bytes){
+    if(bytes<0||!isfinite(bytes))return @"—";
+    if(bytes>=1073741824.)return [NSString stringWithFormat:@"%.2f GB",bytes/1073741824.];
+    if(bytes>=1048576.)return [NSString stringWithFormat:@"%.1f MB",bytes/1048576.];
+    return bytes>0?[NSString stringWithFormat:@"%.0f KB",bytes/1024.]:@"0 MB";
+}
+static NSString *capacityText(double n,double total,BOOL ram){
+    if(!(total>0)||n<0||n>total)return @"—";
+    double unit=ram?1073741824.:1e9;
+    if(!ram&&total>=1e12)return [NSString stringWithFormat:@"%.2f / %.2f TB",n/1e12,total/1e12];
+    if(ram&&n>0&&n<unit*.05)return [NSString stringWithFormat:@"%@ / %.0f GB",ramAmount(n),total/unit];
+    if(fabs(round(total/unit)-total/unit)<.01)return [NSString stringWithFormat:@"%.1f / %.0f GB",n/unit,total/unit];
+    return [NSString stringWithFormat:@"%.1f / %.1f GB",n/unit,total/unit];
+}
 static NSString *spanText(long long ms){
     long long seconds=ms/1000,minutes=seconds/60;
     if(minutes>=1440)return [NSString stringWithFormat:UI(@"%lld 天 %lld 小時",@"%lldd %lldh"),minutes/1440,minutes/60%24];
@@ -90,18 +105,32 @@ static void caption(NSString *s,NSRect r,CGFloat size,NSFontWeight w,NSColor *co
     NSMutableParagraphStyle *ps=[NSMutableParagraphStyle new];ps.alignment=align;ps.lineBreakMode=NSLineBreakByTruncatingTail;
     [s drawInRect:r withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:size weight:w],NSForegroundColorAttributeName:color,NSParagraphStyleAttributeName:ps}];
 }
-static void ring(CGPoint center,double ratio,NSString *title,NSColor *color){
+static void arcRing(CGPoint center,double ratio,NSColor *color,CGFloat radius,CGFloat width){
     CGContextRef c=NSGraphicsContext.currentContext.CGContext;
-    CGContextSaveGState(c);CGContextSetLineWidth(c,5);CGContextSetLineCap(c,kCGLineCapRound);
+    CGContextSaveGState(c);CGContextSetLineWidth(c,width);CGContextSetLineCap(c,kCGLineCapRound);
     CGContextSetStrokeColorWithColor(c,NSColor.quaternaryLabelColor.CGColor);
-    CGContextStrokeEllipseInRect(c,CGRectMake(center.x-27,center.y-27,54,54));
+    CGContextStrokeEllipseInRect(c,CGRectMake(center.x-radius,center.y-radius,2*radius,2*radius));
     if(isfinite(ratio)&&ratio>0){
         CGContextSetStrokeColorWithColor(c,color.CGColor);
-        CGContextAddArc(c,center.x,center.y,27,-M_PI_2,-M_PI_2+MIN(1,ratio)*2*M_PI,0);CGContextStrokePath(c);
+        CGContextAddArc(c,center.x,center.y,radius,-M_PI_2,-M_PI_2+MIN(1,ratio)*2*M_PI,0);CGContextStrokePath(c);
     }
     CGContextRestoreGState(c);
-    caption(isfinite(ratio)&&ratio>=0?[NSString stringWithFormat:@"%.0f%%",100*ratio]:@"—",NSMakeRect(center.x-26,center.y-9,52,20),13,NSFontWeightSemibold,NSColor.labelColor,NSTextAlignmentCenter);
-    caption(title,NSMakeRect(center.x-52,center.y+34,104,19),12,NSFontWeightMedium,[NSColor.labelColor colorWithAlphaComponent:.72],NSTextAlignmentCenter);
+}
+static void ring(CGPoint center,double ratio,NSString *title,NSString *value,NSColor *color,double inner){
+    arcRing(center,ratio,color,29,5);
+    if(inner>=0)arcRing(center,inner,NSColor.systemPurpleColor,22,3.5);
+    NSString *percent=ratio>=0&&isfinite(ratio)?[NSString stringWithFormat:@"%.0f%%",round(100*ratio)]:@"—";
+    caption(percent,NSMakeRect(center.x-27,center.y-9,54,20),13,NSFontWeightSemibold,NSColor.labelColor,NSTextAlignmentCenter);
+    caption(title,NSMakeRect(center.x-58,center.y+36,116,18),12,NSFontWeightSemibold,NSColor.labelColor,NSTextAlignmentCenter);
+    caption(value,NSMakeRect(center.x-60,center.y+54,120,18),11.5,NSFontWeightRegular,NSColor.secondaryLabelColor,NSTextAlignmentCenter);
+}
+static NSString *pressureLabel(NSDictionary *m){
+    switch([m[@"pressure"]intValue]){
+        case 1:return UI(@"記憶體壓力正常",@"Pressure normal");
+        case 2:return UI(@"記憶體壓力偏高",@"Pressure elevated");
+        case 4:return UI(@"記憶體壓力過高",@"Pressure high");
+        default:return UI(@"記憶體壓力 —",@"Pressure —");
+    }
 }
 static NSArray *quickWriters(void){
     NSDictionary *last=model[@"last"];
@@ -110,7 +139,7 @@ static NSArray *quickWriters(void){
 static void drawSmallIcon(NSImage *image,NSRect rect){
     [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
 }
-static void lineAt(CGFloat y){[[NSColor.labelColor colorWithAlphaComponent:.15] setFill];NSRectFill(NSMakeRect(16,y,300,0.5));}
+static void lineAt(CGFloat y){[[NSColor.labelColor colorWithAlphaComponent:.15] setFill];NSRectFill(NSMakeRect(16,y,336,0.5));}
 // Render against the button's current appearance even when the popover
 // changes appearance independently from the menu bar.
 @interface SSDPanelButton:NSButton
@@ -163,23 +192,24 @@ static void lineAt(CGFloat y){[[NSColor.labelColor colorWithAlphaComponent:.15] 
     [self addSubview:b];return b;
 }
 -(instancetype)initWithTarget:(id)t{
-    if((self=[super initWithFrame:NSMakeRect(0,0,332,414)])){
-        [self control:NSMakeRect(10,8,312,56) name:UI(@"開啟總覽",@"Open overview") symbol:nil action:@selector(openOverview:) target:t];
-        [self control:NSMakeRect(8,72,105,92) name:UI(@"查看磁碟空間",@"Show disk usage") symbol:nil action:@selector(openDrive:) target:t];
-        [self control:NSMakeRect(114,72,104,92) name:UI(@"查看記憶體",@"Show memory") symbol:nil action:@selector(showMemory:) target:t];
-        [self control:NSMakeRect(219,72,105,92) name:UI(@"查看 SSD 耗損",@"Show SSD wear") symbol:nil action:@selector(openDrive:) target:t];
-        [self control:NSMakeRect(10,173,312,51) name:UI(@"開啟寫入來源",@"Show write sources") symbol:nil action:@selector(openLive:) target:t];
+    if((self=[super initWithFrame:NSMakeRect(0,0,368,466)])){
+        [self control:NSMakeRect(10,8,348,56) name:UI(@"開啟總覽",@"Open overview") symbol:nil action:@selector(openOverview:) target:t];
+        [self control:NSMakeRect(5,72,119,112) name:UI(@"查看磁碟空間",@"Show disk usage") symbol:nil action:@selector(openDrive:) target:t];
+        [self control:NSMakeRect(125,72,118,112) name:UI(@"查看記憶體",@"Show memory") symbol:nil action:@selector(showMemory:) target:t];
+        [self control:NSMakeRect(244,72,119,112) name:UI(@"查看 SSD 耗損",@"Show SSD wear") symbol:nil action:@selector(openDrive:) target:t];
+        [self control:NSMakeRect(10,183,348,32) name:UI(@"紫色內圈顯示交換檔使用比例，macOS 會依需要調整容量。",@"The inner ring shows swap use. macOS adjusts the allocation as needed.") symbol:nil action:@selector(showMemory:) target:t];
+        [self control:NSMakeRect(10,220,348,58) name:UI(@"查看內建 SSD 寫入量",@"Show internal SSD writes") symbol:nil action:@selector(openOverview:) target:t];
         NSMutableArray *buttons=[NSMutableArray new];
         for(int i=0;i<3;i++){
-            NSButton *button=[self control:NSMakeRect(12,260+34*i,308,34) name:UI(@"查看程序",@"Show processes") symbol:nil action:@selector(openWriter:) target:t];
+            NSButton *button=[self control:NSMakeRect(12,312+34*i,344,34) name:UI(@"查看程序",@"Show processes") symbol:nil action:@selector(openWriter:) target:t];
             button.tag=i;[buttons addObject:button];
         }
         self.writers=buttons;
         NSButton *open=[NSButton buttonWithTitle:UI(@"開啟主視窗",@"Open window") target:t action:@selector(openOverview:)];
-        open.frame=NSMakeRect(12,373,151,30);open.bezelStyle=NSBezelStyleRounded;[self addSubview:open];
-        self.pauseButton=[self control:NSMakeRect(182,373,32,30) name:UI(@"暫停監測",@"Pause tracking") symbol:@"pause.fill" action:@selector(toggle:) target:t];
-        [self control:NSMakeRect(224,373,32,30) name:UI(@"設定",@"Settings") symbol:@"gearshape" action:@selector(showSettings:) target:t];
-        [self control:NSMakeRect(286,373,32,30) name:UI(@"結束 Mac SSD Wear",@"Quit Mac SSD Wear") symbol:@"power" action:@selector(terminate:) target:NSApp];
+        open.frame=NSMakeRect(12,425,172,30);open.bezelStyle=NSBezelStyleRounded;[self addSubview:open];
+        self.pauseButton=[self control:NSMakeRect(207,425,32,30) name:UI(@"暫停監測",@"Pause tracking") symbol:@"pause.fill" action:@selector(toggle:) target:t];
+        [self control:NSMakeRect(252,425,32,30) name:UI(@"設定",@"Settings") symbol:@"gearshape" action:@selector(showSettings:) target:t];
+        [self control:NSMakeRect(321,425,32,30) name:UI(@"結束 Mac SSD Wear",@"Quit Mac SSD Wear") symbol:@"power" action:@selector(terminate:) target:NSApp];
     }
     return self;
 }
@@ -199,50 +229,63 @@ static void lineAt(CGFloat y){[[NSColor.labelColor colorWithAlphaComponent:.15] 
 }
 -(void)drawRect:(NSRect)dirty{
     [NSColor.windowBackgroundColor setFill];NSRectFill(self.bounds);
-    NSDictionary *sys=model[@"system"],*m=model[@"mem"],*today=model[@"today"];
+    NSDictionary *sys=model[@"system"],*m=liveMemory?:model[@"mem"],*hour=model[@"lastHour"];
     NSArray *devices=model[@"drives"];
     NSDictionary *d=devices.count==1?devices[0]:nil;
-    NSColor *primary=NSColor.labelColor,*secondary=[NSColor.labelColor colorWithAlphaComponent:.72];
+    NSColor *primary=NSColor.labelColor,*secondary=[NSColor.labelColor colorWithAlphaComponent:.75];
     drawSmallIcon(driveMark(),NSMakeRect(10,6,58,58));
-    caption(ProductName,NSMakeRect(73,11,128,22),15,NSFontWeightSemibold,primary,0);
-    caption(d[@"name"]?:UI(@"內建磁碟",@"Internal drive"),NSMakeRect(202,14,114,18),10.5,NSFontWeightRegular,secondary,NSTextAlignmentRight);
-    [lampColor(lamp.color) setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(74,40,9,9)]fill];
-    NSString *state=running?lampText(lamp.color):UI(@"監測已暫停",@"Paused");
-    if(lamp.color)state=[state stringByAppendingFormat:UI(@" · %.0f 秒內 %.1f MiB",@" · %.0f s / %.1f MiB"),lamp.span/1000.,lamp.bytes/1048576.];
-    caption(state,NSMakeRect(89,36,230,21),12,NSFontWeightRegular,primary,0);
+    caption(ProductName,NSMakeRect(74,11,137,22),15,NSFontWeightSemibold,primary,0);
+    caption(d[@"name"]?:UI(@"內建磁碟",@"Internal drive"),NSMakeRect(212,14,139,18),11,NSFontWeightRegular,secondary,NSTextAlignmentRight);
+    [lampColor(lamp.color) setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(75,40,9,9)]fill];
+    NSString *state=running?lampText(lamp.color):UI(@"已暫停監測",@"Paused");
+    if(lamp.color)state=[NSString stringWithFormat:UI(@"最近 %.0f 秒 · %@%@",@"Last %.0f s · %@%@"),MAX(1.,round(lamp.step/1000.)),state,lamp.added?[@" " stringByAppendingString:ramAmount(lamp.added)]:@""];
+    caption(state,NSMakeRect(90,36,265,21),12,NSFontWeightRegular,primary,0);
     lineAt(68);
-    double volume=[sys[@"volume"] doubleValue],physical=[m[@"physical"] doubleValue];
-    ring(CGPointMake(62,108),volume>0&&sys[@"available"]?1-[sys[@"available"]doubleValue]/volume:-1,UI(@"空間已用",@"Disk used"),NSColor.systemBlueColor);
-    ring(CGPointMake(166,108),physical>0&&m[@"inUse"]?[m[@"inUse"]doubleValue]/physical:-1,UI(@"記憶體已用",@"RAM used"),NSColor.systemTealColor);
-    ring(CGPointMake(270,108),d[@"health"][@"used"]?[d[@"health"][@"used"]doubleValue]/100:-1,UI(@"SSD 耗損",@"SSD wear"),[d[@"health"][@"used"] intValue]>=90?NSColor.systemOrangeColor:NSColor.systemIndigoColor);
-    lineAt(170);
-    long long ms=[today[@"ms"] longLongValue];
-    caption(ms?[NSString stringWithFormat:UI(@"今日已監測 %@",@"Tracked today · %@"),spanText(ms)]:UI(@"今天尚無完整取樣",@"Waiting for samples"),NSMakeRect(17,181,180,19),12,NSFontWeightMedium,secondary,0);
-    caption(ms?[NSString stringWithFormat:UI(@"今日寫入 %@",@"Today · %@"),humanBytes([today[@"b"] doubleValue])]:@"—",NSMakeRect(17,200,190,26),16,NSFontWeightSemibold,primary,0);
+    double volume=[sys[@"volume"]doubleValue],physical=[m[@"physical"]doubleValue];
+    double alloc=[m[@"allocated"]doubleValue],used=[m[@"used"]doubleValue];
+    double disk=sys[@"available"]?volume-[sys[@"available"]doubleValue]:-1;
+    double ram=m[@"inUse"]?[m[@"inUse"]doubleValue]:-1;
+    ring(CGPointMake(65,111),volume>0?disk/volume:-1,@"SSD",capacityText(disk,volume,NO),NSColor.systemBlueColor,-1);
+    ring(CGPointMake(184,111),physical>0?ram/physical:-1,@"RAM",capacityText(ram,physical,YES),NSColor.systemTealColor,m[@"used"]&&alloc>0?used/alloc:-1);
+    NSString *temp=d[@"health"][@"temp"]?[NSString stringWithFormat:@"%@ °C",d[@"health"][@"temp"]]:@"—";
+    ring(CGPointMake(303,111),d[@"health"][@"used"]?[d[@"health"][@"used"]doubleValue]/100:-1,UI(@"SSD 耗損",@"SSD wear"),temp,[d[@"health"][@"used"]intValue]>=90?NSColor.systemOrangeColor:NSColor.systemIndigoColor,-1);
+    [NSColor.systemPurpleColor setStroke];
+    NSBezierPath *key=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(18,193,9,9)];key.lineWidth=2;[key stroke];
+    NSString *usedText=!m[@"used"]?@"—":(used>0&&used<.05*1073741824.?ramAmount(used):[NSString stringWithFormat:@"%.1f GB",round(used*10/1073741824.)/10]);
+    NSString *space=!m[@"allocated"]?@"—":alloc>0?[NSString stringWithFormat:UI(@"目前配置 %g GB，可自動調整",@"Allocated %g GB · Dynamic"),alloc/1073741824.]:UI(@"尚未配置交換檔",@"No swap allocated");
+    caption([UI(@"內圈 · 交換檔已用 ",@"Inner · Swap used  ")stringByAppendingString:usedText],NSMakeRect(35,180,210,18),12,NSFontWeightMedium,primary,0);
+    caption(space,NSMakeRect(35,197,210,18),11,NSFontWeightRegular,secondary,0);
+    caption(pressureLabel(m),NSMakeRect(229,189,122,20),11.5,NSFontWeightRegular,secondary,NSTextAlignmentRight);
+    lineAt(217);
+    long long ms=[hour[@"ms"]longLongValue];
+    NSString *head=ms&&ms<3540000?[NSString stringWithFormat:UI(@"SSD 近 1 小時 · 僅 %@",@"SSD · Last hour · %@"),spanText(ms)]:UI(@"內建 SSD · 近 1 小時",@"Internal SSD · Last hour");
+    caption(head,NSMakeRect(17,227,195,19),11.5,NSFontWeightMedium,secondary,0);
+    caption(ms?humanBytes([hour[@"b"]doubleValue]):@"—",NSMakeRect(17,245,184,28),18,NSFontWeightSemibold,primary,0);
     NSArray *series=model[@"recent"];double peak=0;
     for(NSDictionary *r in series)peak=MAX(peak,[r[@"b"] doubleValue]/MAX(1,[r[@"ms"]doubleValue]));
     NSBezierPath *wave=[NSBezierPath new];wave.lineWidth=1.8;wave.lineJoinStyle=NSLineJoinStyleRound;
     [NSColor.systemBlueColor setStroke];[NSColor.systemBlueColor setFill];
+    NSDictionary *first=series.firstObject,*last=series.lastObject;
+    double origin=[first[@"t"]doubleValue],range=MAX(1,[last[@"end"]doubleValue]-origin);
     for(NSUInteger j=0;j<series.count;j++){
-        NSDictionary *r=series[j];CGFloat x=314-(series.count-1-j)*112./MAX(8.,series.count-1.);
-        CGFloat y=220-(peak>0?24*[r[@"b"] doubleValue]/[r[@"ms"]doubleValue]/peak:0);
+        NSDictionary *r=series[j];CGFloat x=214+135*([r[@"end"]doubleValue]-origin)/range;
+        CGFloat y=269-(peak>0?24*[r[@"b"] doubleValue]/[r[@"ms"]doubleValue]/peak:0);
         if(!j)[wave moveToPoint:NSMakePoint(x,y)];else [wave lineToPoint:NSMakePoint(x,y)];
         if(j==series.count-1)[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-2.5,y-2.5,5,5)]fill];
     }
     [wave stroke];
-    NSDictionary *first=series.firstObject,*last=series.lastObject;
     if(first&&last){
        NSString *period=spanText([last[@"end"]longLongValue]-[first[@"t"]longLongValue]);
-       caption([NSString stringWithFormat:UI(@"寫入速率 · %@",@"Write rate · %@"),period],NSMakeRect(175,174,140,17),11,NSFontWeightRegular,secondary,NSTextAlignmentRight);
+       caption([NSString stringWithFormat:UI(@"寫入速率 · %@",@"Write rate · %@"),period],NSMakeRect(207,225,143,17),11,NSFontWeightRegular,secondary,NSTextAlignmentRight);
     }
-    lineAt(230);
-    caption(UI(@"寫入來源 · 所有磁碟",@"Write sources · All drives"),NSMakeRect(17,238,164,20),12,NSFontWeightMedium,secondary,0);
+    lineAt(282);
+    caption(UI(@"程式寫入 · 所有磁碟",@"App writes · All drives"),NSMakeRect(17,290,181,20),12,NSFontWeightMedium,secondary,0);
     NSArray *writers=quickWriters();
     if(writers.count){
-        caption([NSString stringWithFormat:UI(@"最近 %@",@"Last %@"),spanText([model[@"last"][@"ms"]longLongValue])],NSMakeRect(184,238,131,19),12,NSFontWeightRegular,secondary,NSTextAlignmentRight);
-    }else caption(running?UI(@"尚無可辨認的程序寫入",@"No identified writes"):UI(@"已暫停監測",@"Paused"),NSMakeRect(16,298,300,20),13,NSFontWeightRegular,secondary,NSTextAlignmentCenter);
+        caption([NSString stringWithFormat:UI(@"取樣 %@",@"Sample %@"),spanText([model[@"last"][@"ms"]longLongValue]+500)],NSMakeRect(200,290,150,19),12,NSFontWeightRegular,secondary,NSTextAlignmentRight);
+    }else caption(running?UI(@"尚無可辨認的程序寫入",@"No identified writes"):UI(@"已暫停監測",@"Paused"),NSMakeRect(16,350,336,20),13,NSFontWeightRegular,secondary,NSTextAlignmentCenter);
     for(int i=0;i<MIN(3,writers.count);i++){
-        NSArray *entry=writers[i];NSString *name=entry[0];CGFloat y=265+34*i;
+        NSArray *entry=writers[i];NSString *name=entry[0];CGFloat y=317+34*i;
         NSString *sf=@"app";
         NSString *k=name.lowercaseString;
         if([k containsString:@"safari"]||[k containsString:@"chrome"]||[k containsString:@"firefox"])sf=@"globe";
@@ -257,9 +300,9 @@ static void lineAt(CGFloat y){[[NSColor.labelColor colorWithAlphaComponent:.15] 
             [tinted unlockFocus];tinted.template=NO;badge=tinted;
         }
         drawSmallIcon(badge,NSMakeRect(17,y,23,23));
-        caption(name,NSMakeRect(49,y+3,172,20),13,NSFontWeightMedium,primary,0);
-        caption(humanBytes([entry[1] doubleValue]),NSMakeRect(222,y+3,92,20),13,NSFontWeightRegular,primary,NSTextAlignmentRight);
+        caption(name,NSMakeRect(49,y+3,206,20),13,NSFontWeightMedium,primary,0);
+        caption(humanBytes([entry[1] doubleValue]),NSMakeRect(258,y+3,92,20),13,NSFontWeightRegular,primary,NSTextAlignmentRight);
     }
-    lineAt(366);[[NSColor.labelColor colorWithAlphaComponent:.15] setFill];NSRectFill(NSMakeRect(271,380,0.5,17));
+    lineAt(418);[[NSColor.labelColor colorWithAlphaComponent:.15] setFill];NSRectFill(NSMakeRect(307,432,0.5,17));
 }
 @end

@@ -1,5 +1,5 @@
 "CFBundleName" = "Mac SSD Wear";
 "CFBundleDisplayName" = "Mac SSD Wear";
-"NSDesktopFolderUsageDescription" = "Large file tracking records file names and size changes in Desktop only when you choose to watch that folder.";
-"NSDocumentsFolderUsageDescription" = "Large file tracking records file names and size changes in Documents only when you choose to watch that folder.";
-"NSDownloadsFolderUsageDescription" = "Large file tracking records file names and size changes in Downloads only when you choose to watch that folder.";
+"NSDesktopFolderUsageDescription" = "If you choose to watch Desktop, file sizes are checked. Files reaching your threshold are logged with their path, size and time.";
+"NSDocumentsFolderUsageDescription" = "If you choose to watch Documents, file sizes are checked. Files reaching your threshold are logged with their path, size and time.";
+"NSDownloadsFolderUsageDescription" = "If you choose to watch Downloads, file sizes are checked. Files reaching your threshold are logged with their path, size and time.";
