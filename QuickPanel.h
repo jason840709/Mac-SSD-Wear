@@ -1,0 +1,265 @@
+// Native menu-bar artwork and popover. A hidden main window requires no WebKit process.
+static NSColor *lampColor(int n){
+    return @[NSColor.systemGrayColor,NSColor.systemGreenColor,NSColor.systemOrangeColor,NSColor.systemRedColor][MAX(0,MIN(n,3))];
+}
+static NSImage *statusGlyph(void){
+    NSImage *icon=[NSImage imageWithSize:NSMakeSize(19,18) flipped:YES drawingHandler:^BOOL(NSRect r){
+        [NSColor.blackColor setStroke];
+        NSBezierPath *p=[NSBezierPath bezierPath];
+        [p moveToPoint:NSMakePoint(14.8,15.5)];
+        [p lineToPoint:NSMakePoint(3.5,15.5)];
+        [p curveToPoint:NSMakePoint(1.1,12.6) controlPoint1:NSMakePoint(1.5,15.5) controlPoint2:NSMakePoint(.8,14.3)];
+        [p lineToPoint:NSMakePoint(2.8,3.6)];
+        [p curveToPoint:NSMakePoint(5.1,1.8) controlPoint1:NSMakePoint(3,2.4) controlPoint2:NSMakePoint(3.7,1.8)];
+        [p lineToPoint:NSMakePoint(13.1,1.8)];
+        [p curveToPoint:NSMakePoint(15.5,3.7) controlPoint1:NSMakePoint(14.6,1.8) controlPoint2:NSMakePoint(15.2,2.3)];
+        [p lineToPoint:NSMakePoint(17.3,12.6)];
+        [p curveToPoint:NSMakePoint(14.8,15.5) controlPoint1:NSMakePoint(17.6,14.2) controlPoint2:NSMakePoint(16.8,15.5)];
+        [p closePath];
+        [p moveToPoint:NSMakePoint(1.7,12.5)];[p lineToPoint:NSMakePoint(17,12.5)];
+        [p moveToPoint:NSMakePoint(4.3,8.2)];
+        for(NSValue *v in @[[NSValue valueWithPoint:NSMakePoint(6.5,8.2)],[NSValue valueWithPoint:NSMakePoint(8.1,4.9)],[NSValue valueWithPoint:NSMakePoint(10.2,10.1)],[NSValue valueWithPoint:NSMakePoint(11.7,7.2)],[NSValue valueWithPoint:NSMakePoint(13.6,7.2)]])[p lineToPoint:v.pointValue];
+        p.lineCapStyle=NSLineCapStyleRound;p.lineJoinStyle=NSLineJoinStyleRound;p.lineWidth=1.45;[p stroke];
+        CGContextRef c=NSGraphicsContext.currentContext.CGContext;
+        CGContextSaveGState(c);CGContextSetBlendMode(c,kCGBlendModeClear);
+        CGContextFillEllipseInRect(c,CGRectMake(10.8,9.8,9.4,9.4));CGContextRestoreGState(c);
+        return YES;
+    }];
+    icon.template=YES;return icon;
+}
+@interface SSDStatusDot:NSView
+@property NSInteger level;
+@end
+@implementation SSDStatusDot
+-(NSView*)hitTest:(NSPoint)pt{return nil;}
+-(void)drawRect:(NSRect)rect{
+    NSBezierPath *circle=[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(self.bounds,.5,.5)];
+    [lampColor((int)self.level) setFill];[circle fill];
+    [[NSColor.blackColor colorWithAlphaComponent:.23] setStroke];circle.lineWidth=.55;[circle stroke];
+}
+@end
+static SSDStatusDot *statusDot;
+static NSPopover *quickPanel;
+static NSString *pendingSource;
+
+static NSString *pngURL(NSImage *img,NSInteger side){
+    if(!img)return nil;
+    NSBitmapImageRep *rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:NULL pixelsWide:side pixelsHigh:side bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [img drawInRect:NSMakeRect(0,0,side,side) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
+    [NSGraphicsContext restoreGraphicsState];
+    NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    return png?[NSString stringWithFormat:@"data:image/png;base64,%@",[png base64EncodedStringWithOptions:0]]:nil;
+}
+static NSDictionary *runningIcons(void){
+    static NSDictionary *icons;static long long updated;
+    if(icons&&now()-updated<30000&&now()>=updated)return icons;
+    NSMutableDictionary *map=[NSMutableDictionary new];
+    for(NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications){
+        if(app.activationPolicy!=NSApplicationActivationPolicyRegular)continue;
+        NSString *url=app.bundleURL.path;
+        if(![url hasPrefix:@"/Applications/"]&&![url hasPrefix:@"/System/Applications/"])continue;
+        NSString *name=url.lastPathComponent.stringByDeletingPathExtension;
+        if(!name.length)continue;
+        map[name.lowercaseString]=app;
+        if(app.localizedName.length)map[app.localizedName.lowercaseString]=app;
+        if(app.bundleIdentifier.length)map[app.bundleIdentifier.lowercaseString]=app;
+    }
+    icons=map;updated=now();return icons;
+}
+static NSImage *processImage(NSString *key){
+    NSRunningApplication *a=runningIcons()[key.lowercaseString];return a.icon;
+}
+static NSString *humanBytes(double value){
+    if(!isfinite(value)||value<0)return @"—";
+    if(value>=1e12)return [NSString stringWithFormat:@"%.2f TB",value/1e12];
+    if(value>=1e9)return [NSString stringWithFormat:@"%.2f GB",value/1e9];
+    if(value>=1e6)return [NSString stringWithFormat:@"%.1f MB",value/1e6];
+    if(value>=1e3)return [NSString stringWithFormat:@"%.1f KB",value/1e3];
+    return [NSString stringWithFormat:@"%.0f B",value];
+}
+static NSString *spanText(long long ms){
+    long long seconds=ms/1000,minutes=seconds/60;
+    if(minutes>=1440)return [NSString stringWithFormat:UI(@"%lld 天 %lld 小時",@"%lldd %lldh"),minutes/1440,minutes/60%24];
+    if(minutes>=60)return [NSString stringWithFormat:UI(@"%lld 小時 %lld 分",@"%lldh %lldm"),minutes/60,minutes%60];
+    if(minutes&&seconds%60==0)return [NSString stringWithFormat:UI(@"%lld 分鐘",@"%lld min"),minutes];
+    if(minutes)return [NSString stringWithFormat:UI(@"%lld 分 %lld 秒",@"%lldm %llds"),minutes,seconds%60];
+    return [NSString stringWithFormat:UI(@"%lld 秒",@"%llds"),seconds];
+}
+static void caption(NSString *s,NSRect r,CGFloat size,NSFontWeight w,NSColor *color,NSTextAlignment align){
+    NSMutableParagraphStyle *ps=[NSMutableParagraphStyle new];ps.alignment=align;ps.lineBreakMode=NSLineBreakByTruncatingTail;
+    [s drawInRect:r withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:size weight:w],NSForegroundColorAttributeName:color,NSParagraphStyleAttributeName:ps}];
+}
+static void ring(CGPoint center,double ratio,NSString *title,NSColor *color){
+    CGContextRef c=NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(c);CGContextSetLineWidth(c,5);CGContextSetLineCap(c,kCGLineCapRound);
+    CGContextSetStrokeColorWithColor(c,NSColor.quaternaryLabelColor.CGColor);
+    CGContextStrokeEllipseInRect(c,CGRectMake(center.x-27,center.y-27,54,54));
+    if(isfinite(ratio)&&ratio>0){
+        CGContextSetStrokeColorWithColor(c,color.CGColor);
+        CGContextAddArc(c,center.x,center.y,27,-M_PI_2,-M_PI_2+MIN(1,ratio)*2*M_PI,0);CGContextStrokePath(c);
+    }
+    CGContextRestoreGState(c);
+    caption(isfinite(ratio)&&ratio>=0?[NSString stringWithFormat:@"%.0f%%",100*ratio]:@"—",NSMakeRect(center.x-26,center.y-9,52,20),13,NSFontWeightSemibold,NSColor.labelColor,NSTextAlignmentCenter);
+    caption(title,NSMakeRect(center.x-52,center.y+34,104,19),12,NSFontWeightMedium,[NSColor.labelColor colorWithAlphaComponent:.72],NSTextAlignmentCenter);
+}
+static NSArray *quickWriters(void){
+    NSDictionary *last=model[@"last"];
+    return [last isKindOfClass:NSDictionary.class]?last[@"apps"]:@[];
+}
+static void drawSmallIcon(NSImage *image,NSRect rect){
+    [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+}
+static void lineAt(CGFloat y){[[NSColor.labelColor colorWithAlphaComponent:.15] setFill];NSRectFill(NSMakeRect(16,y,300,0.5));}
+// Render against the button's current appearance even when the popover
+// changes appearance independently from the menu bar.
+@interface SSDPanelButton:NSButton
+@property(copy) NSString *glyph;
+@end
+@implementation SSDPanelButton
+-(void)viewDidChangeEffectiveAppearance{[super viewDidChangeEffectiveAppearance];self.needsDisplay=YES;}
+-(void)drawRect:(NSRect)dirty{
+    CGFloat x=NSMidX(self.bounds),y=NSMidY(self.bounds);
+    if(self.highlighted){[[NSColor.labelColor colorWithAlphaComponent:.1]setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,2,1) xRadius:6 yRadius:6]fill];}
+    NSColor *ink=[NSColor.labelColor colorWithAlphaComponent:.82];[ink setFill];[ink setStroke];
+    NSBezierPath *p=[NSBezierPath new];p.lineWidth=1.65;p.lineJoinStyle=NSLineJoinStyleRound;p.lineCapStyle=NSLineCapStyleRound;
+    if([self.glyph isEqual:@"pause.fill"]){
+        for(int i=-1;i<=1;i+=2)[[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x+3.5*i-2,y-6.5,4,13) xRadius:1 yRadius:1]fill];
+    }else if([self.glyph isEqual:@"play.fill"]){
+        [p moveToPoint:NSMakePoint(x-4.5,y-7)];[p lineToPoint:NSMakePoint(x+6.5,y)];[p lineToPoint:NSMakePoint(x-4.5,y+7)];[p closePath];[p fill];
+    }else if([self.glyph isEqual:@"gearshape"]){
+        [p appendBezierPathWithOvalInRect:NSMakeRect(x-2.4,y-2.4,4.8,4.8)];
+        for(int i=0;i<32;i++){
+            double a=(i-.5)*M_PI/16,r=i%4<2?8.2:6.5;
+            NSPoint q=NSMakePoint(x+r*cos(a),y+r*sin(a));if(i)[p lineToPoint:q];else [p moveToPoint:q];
+        }
+        [p closePath];[p stroke];
+    }else{
+        double direction=self.isFlipped?-1:1;
+        for(int i=0;i<=50;i++){
+            double angle=(.72+4.84*i/50);
+            NSPoint q=NSMakePoint(x+7*sin(angle),y+direction*7*cos(angle));
+            if(i)[p lineToPoint:q];else [p moveToPoint:q];
+        }
+        [p moveToPoint:NSMakePoint(x,y+direction*8)];[p lineToPoint:NSMakePoint(x,y)];[p stroke];
+    }
+}
+@end
+@interface SSDPeek:NSView
+@property(nonatomic,strong) NSButton *pauseButton;
+@property(nonatomic,strong) NSArray<NSButton*> *writers;
+-(void)refresh;
+@end
+@implementation SSDPeek
+-(BOOL)isFlipped{return YES;}
+-(NSButton*)control:(NSRect)frame name:(NSString*)name symbol:(NSString*)symbol action:(SEL)action target:(id)target{
+    NSButton *b=symbol?[[SSDPanelButton alloc]initWithFrame:frame]:[NSButton buttonWithTitle:@"" target:target action:action];
+    b.frame=frame;b.title=@"";b.bordered=NO;b.target=target;b.action=action;
+    b.toolTip=name;[b setAccessibilityLabel:name];
+    if(symbol){
+        ((SSDPanelButton*)b).glyph=symbol;
+    }else [b setTransparent:YES];
+    [self addSubview:b];return b;
+}
+-(instancetype)initWithTarget:(id)t{
+    if((self=[super initWithFrame:NSMakeRect(0,0,332,414)])){
+        [self control:NSMakeRect(10,8,312,56) name:UI(@"開啟總覽",@"Open overview") symbol:nil action:@selector(openOverview:) target:t];
+        [self control:NSMakeRect(8,72,105,92) name:UI(@"查看磁碟空間",@"Show disk usage") symbol:nil action:@selector(openDrive:) target:t];
+        [self control:NSMakeRect(114,72,104,92) name:UI(@"查看記憶體",@"Show memory") symbol:nil action:@selector(showMemory:) target:t];
+        [self control:NSMakeRect(219,72,105,92) name:UI(@"查看 SSD 耗損",@"Show SSD wear") symbol:nil action:@selector(openDrive:) target:t];
+        [self control:NSMakeRect(10,173,312,51) name:UI(@"開啟寫入來源",@"Show write sources") symbol:nil action:@selector(openLive:) target:t];
+        NSMutableArray *buttons=[NSMutableArray new];
+        for(int i=0;i<3;i++){
+            NSButton *button=[self control:NSMakeRect(12,260+34*i,308,34) name:UI(@"查看程序",@"Show processes") symbol:nil action:@selector(openWriter:) target:t];
+            button.tag=i;[buttons addObject:button];
+        }
+        self.writers=buttons;
+        NSButton *open=[NSButton buttonWithTitle:UI(@"開啟主視窗",@"Open window") target:t action:@selector(openOverview:)];
+        open.frame=NSMakeRect(12,373,151,30);open.bezelStyle=NSBezelStyleRounded;[self addSubview:open];
+        self.pauseButton=[self control:NSMakeRect(182,373,32,30) name:UI(@"暫停監測",@"Pause tracking") symbol:@"pause.fill" action:@selector(toggle:) target:t];
+        [self control:NSMakeRect(224,373,32,30) name:UI(@"設定",@"Settings") symbol:@"gearshape" action:@selector(showSettings:) target:t];
+        [self control:NSMakeRect(286,373,32,30) name:UI(@"結束 Mac SSD Wear",@"Quit Mac SSD Wear") symbol:@"power" action:@selector(terminate:) target:NSApp];
+    }
+    return self;
+}
+-(void)refresh{
+    self.pauseButton.toolTip=running?UI(@"暫停監測",@"Pause tracking"):UI(@"繼續監測",@"Resume tracking");
+    ((SSDPanelButton*)self.pauseButton).glyph=running?@"pause.fill":@"play.fill";self.pauseButton.needsDisplay=YES;
+    [self.pauseButton setAccessibilityLabel:self.pauseButton.toolTip];
+    NSArray *a=quickWriters();
+    for(NSButton *b in self.writers){
+        b.hidden=b.tag>=a.count;
+        if(!b.hidden){
+            b.identifier=a[b.tag][0];b.toolTip=[NSString stringWithFormat:@"%@　%@",b.identifier,humanBytes([a[b.tag][1] doubleValue])];
+            [b setAccessibilityLabel:b.toolTip];
+        }
+    }
+    self.needsDisplay=YES;
+}
+-(void)drawRect:(NSRect)dirty{
+    [NSColor.windowBackgroundColor setFill];NSRectFill(self.bounds);
+    NSDictionary *sys=model[@"system"],*m=model[@"mem"],*today=model[@"today"];
+    NSArray *devices=model[@"drives"];
+    NSDictionary *d=devices.count==1?devices[0]:nil;
+    NSColor *primary=NSColor.labelColor,*secondary=[NSColor.labelColor colorWithAlphaComponent:.72];
+    drawSmallIcon(driveMark(),NSMakeRect(10,6,58,58));
+    caption(ProductName,NSMakeRect(73,11,128,22),15,NSFontWeightSemibold,primary,0);
+    caption(d[@"name"]?:UI(@"內建磁碟",@"Internal drive"),NSMakeRect(202,14,114,18),10.5,NSFontWeightRegular,secondary,NSTextAlignmentRight);
+    [lampColor(lamp.color) setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(74,40,9,9)]fill];
+    NSString *state=running?lampText(lamp.color):UI(@"監測已暫停",@"Paused");
+    if(lamp.color)state=[state stringByAppendingFormat:UI(@" · %.0f 秒內 %.1f MiB",@" · %.0f s / %.1f MiB"),lamp.span/1000.,lamp.bytes/1048576.];
+    caption(state,NSMakeRect(89,36,230,21),12,NSFontWeightRegular,primary,0);
+    lineAt(68);
+    double volume=[sys[@"volume"] doubleValue],physical=[m[@"physical"] doubleValue];
+    ring(CGPointMake(62,108),volume>0&&sys[@"available"]?1-[sys[@"available"]doubleValue]/volume:-1,UI(@"空間已用",@"Disk used"),NSColor.systemBlueColor);
+    ring(CGPointMake(166,108),physical>0&&m[@"inUse"]?[m[@"inUse"]doubleValue]/physical:-1,UI(@"記憶體已用",@"RAM used"),NSColor.systemTealColor);
+    ring(CGPointMake(270,108),d[@"health"][@"used"]?[d[@"health"][@"used"]doubleValue]/100:-1,UI(@"SSD 耗損",@"SSD wear"),[d[@"health"][@"used"] intValue]>=90?NSColor.systemOrangeColor:NSColor.systemIndigoColor);
+    lineAt(170);
+    long long ms=[today[@"ms"] longLongValue];
+    caption(ms?[NSString stringWithFormat:UI(@"今日已監測 %@",@"Tracked today · %@"),spanText(ms)]:UI(@"今天尚無完整取樣",@"Waiting for samples"),NSMakeRect(17,181,180,19),12,NSFontWeightMedium,secondary,0);
+    caption(ms?[NSString stringWithFormat:UI(@"今日寫入 %@",@"Today · %@"),humanBytes([today[@"b"] doubleValue])]:@"—",NSMakeRect(17,200,190,26),16,NSFontWeightSemibold,primary,0);
+    NSArray *series=model[@"recent"];double peak=0;
+    for(NSDictionary *r in series)peak=MAX(peak,[r[@"b"] doubleValue]/MAX(1,[r[@"ms"]doubleValue]));
+    NSBezierPath *wave=[NSBezierPath new];wave.lineWidth=1.8;wave.lineJoinStyle=NSLineJoinStyleRound;
+    [NSColor.systemBlueColor setStroke];[NSColor.systemBlueColor setFill];
+    for(NSUInteger j=0;j<series.count;j++){
+        NSDictionary *r=series[j];CGFloat x=314-(series.count-1-j)*112./MAX(8.,series.count-1.);
+        CGFloat y=220-(peak>0?24*[r[@"b"] doubleValue]/[r[@"ms"]doubleValue]/peak:0);
+        if(!j)[wave moveToPoint:NSMakePoint(x,y)];else [wave lineToPoint:NSMakePoint(x,y)];
+        if(j==series.count-1)[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-2.5,y-2.5,5,5)]fill];
+    }
+    [wave stroke];
+    NSDictionary *first=series.firstObject,*last=series.lastObject;
+    if(first&&last){
+       NSString *period=spanText([last[@"end"]longLongValue]-[first[@"t"]longLongValue]);
+       caption([NSString stringWithFormat:UI(@"寫入速率 · %@",@"Write rate · %@"),period],NSMakeRect(175,174,140,17),11,NSFontWeightRegular,secondary,NSTextAlignmentRight);
+    }
+    lineAt(230);
+    caption(UI(@"寫入來源 · 所有磁碟",@"Write sources · All drives"),NSMakeRect(17,238,164,20),12,NSFontWeightMedium,secondary,0);
+    NSArray *writers=quickWriters();
+    if(writers.count){
+        caption([NSString stringWithFormat:UI(@"最近 %@",@"Last %@"),spanText([model[@"last"][@"ms"]longLongValue])],NSMakeRect(184,238,131,19),12,NSFontWeightRegular,secondary,NSTextAlignmentRight);
+    }else caption(running?UI(@"尚無可辨認的程序寫入",@"No identified writes"):UI(@"已暫停監測",@"Paused"),NSMakeRect(16,298,300,20),13,NSFontWeightRegular,secondary,NSTextAlignmentCenter);
+    for(int i=0;i<MIN(3,writers.count);i++){
+        NSArray *entry=writers[i];NSString *name=entry[0];CGFloat y=265+34*i;
+        NSString *sf=@"app";
+        NSString *k=name.lowercaseString;
+        if([k containsString:@"safari"]||[k containsString:@"chrome"]||[k containsString:@"firefox"])sf=@"globe";
+        else if([k containsString:@"code"]||[k containsString:@"terminal"])sf=@"chevron.left.forwardslash.chevron.right";
+        else if([k containsString:@"ollama"]||[k containsString:@"claude"]||[k containsString:@"chatgpt"])sf=@"cpu";
+        else if([k containsString:@"spotlight"]||[k hasPrefix:@"mds"])sf=@"magnifyingglass";
+        else if([k containsString:@"finder"])sf=@"folder";
+        NSImage *badge=processImage(name)?:[NSImage imageWithSystemSymbolName:sf accessibilityDescription:nil];
+        if(badge.isTemplate){
+            NSImage *tinted=[badge copy];[tinted lockFocus];[secondary setFill];
+            NSRectFillUsingOperation(NSMakeRect(0,0,tinted.size.width,tinted.size.height),NSCompositingOperationSourceAtop);
+            [tinted unlockFocus];tinted.template=NO;badge=tinted;
+        }
+        drawSmallIcon(badge,NSMakeRect(17,y,23,23));
+        caption(name,NSMakeRect(49,y+3,172,20),13,NSFontWeightMedium,primary,0);
+        caption(humanBytes([entry[1] doubleValue]),NSMakeRect(222,y+3,92,20),13,NSFontWeightRegular,primary,NSTextAlignmentRight);
+    }
+    lineAt(366);[[NSColor.labelColor colorWithAlphaComponent:.15] setFill];NSRectFill(NSMakeRect(271,380,0.5,17));
+}
+@end

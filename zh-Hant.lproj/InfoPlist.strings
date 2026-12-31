@@ -1,0 +1,5 @@
+"CFBundleName" = "Mac SSD Wear";
+"CFBundleDisplayName" = "Mac SSD Wear";
+"NSDesktopFolderUsageDescription" = "只有在「大檔監看」選取「桌面」資料夾後，才會記錄其中的檔名與大小變動。";
+"NSDocumentsFolderUsageDescription" = "只有在「大檔監看」選取「文件」資料夾後，才會記錄其中的檔名與大小變動。";
+"NSDownloadsFolderUsageDescription" = "只有在「大檔監看」選取「下載項目」資料夾後，才會記錄其中的檔名與大小變動。";

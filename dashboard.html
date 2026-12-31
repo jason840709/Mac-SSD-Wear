@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Mac SSD Wear</title>
+<style>
+:root{
+ color-scheme:light dark;--bg:#fff;--side:#f1f3f6;--surface:#f5f6f8;--fg:#181b20;--sub:#4a515d;--mute:#606976;--line:#66768d30;--rim:#e8edf2;
+ --blue:#1775d6;--teal:#009b8b;--purple:#8373d5;--amber:#d67f1e;--rest:#bcc8d6;--accent:#0065c5;--soft:#1276d819;--good:#137653;--warn:#995000;--bad:#c63433;--sel:#fff;
+ --sideWidth:182px;--pad:28px;--out:cubic-bezier(.23,1,.32,1);--header:64px;
+}
+@media(prefers-color-scheme:dark){:root{
+ --bg:#191b1e;--side:#222529;--surface:#25282d;--fg:#f3f5f8;--sub:#c8d0d9;--mute:#a5aebb;--line:#c0cfe322;--rim:#343940;
+ --blue:#56acff;--teal:#4fd3bc;--purple:#a89af8;--amber:#ffb45a;--rest:#647180;--accent:#70b9ff;--soft:#489dec2a;--good:#66dba8;--warn:#ffb650;--bad:#ff8a82;--sel:#494e55
+}}
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:var(--sideWidth) minmax(0,1fr);height:100vh;color:var(--fg);background:var(--bg);overflow:hidden;font:14px/1.5 -apple-system,"PingFang TC",system-ui,sans-serif;font-variant-numeric:tabular-nums;line-break:strict}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1,h2,h3,strong,b{font-weight:600}
+h1{font-size:22px;letter-spacing:-.01em}
+h2,.sectionLink{font-size:16px;font-weight:600}
+h3{font-size:14px}
+p{line-height:1.65;color:var(--sub)}
+small,.note,.inspect{font-size:12.5px;color:var(--mute);line-height:1.55}
+small{display:block}
+button,select,input{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;padding:6px 12px;background:var(--surface);border:0;border-radius:8px;cursor:default;white-space:nowrap;min-height:30px}
+button,summary{user-select:none;-webkit-user-select:none}
+button:disabled{opacity:.5}
+button.primary{background:#066fd2;color:#fff;font-weight:500}
+button.link{background:none;color:var(--accent);padding:2px 0;min-height:22px;font-size:13px;white-space:normal;text-align:left}
+button.danger{color:var(--bad)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px;z-index:3}
+button:active:not(:disabled){background-color:var(--line)}
+svg{height:18px;width:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.line,header,.flex,.withIcon,.lamp,.field,.sourceHeading,.identity,.limitRow,.volumeStatus,.driveFlag{display:flex;align-items:center;gap:8px}
+.line,header,.field,.limitRow,.volumeStatus{justify-content:space-between}
+.wrap{flex-wrap:wrap}.grow{min-width:0;flex:1}.wide{overflow-wrap:anywhere}.crop{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left}
+.mono{font:12px/1.6 ui-monospace,monospace;color:var(--mute);overflow-wrap:anywhere}
+.gapTop{margin-top:12px}.spaced{margin-top:24px}.muted{color:var(--mute)}
+.dot,.keyDot{flex:none;width:9px;height:9px;border-radius:50%;display:block;background:var(--rest)}
+.level1{background:#28b970}.level2{background:#f29421}.level3{background:#ef504d}
+.healthy{color:var(--good)}.caution,.attention summary{color:var(--warn)}
+aside{display:flex;flex-direction:column;gap:0;background:var(--side);padding:14px 12px 16px;border-right:1px solid var(--line);overflow:auto}
+.brand{padding:0 0 0 2px;margin:0 0 22px;justify-content:flex-start;background:none;gap:8px;font-size:16px}
+.brandIcon{width:58px;height:58px;display:block;object-fit:contain;flex:none}
+.brandIcon:not([src]){visibility:hidden}
+nav{display:grid;gap:4px}
+nav button,.navbtn{background:transparent;padding:6px 12px;min-height:36px;font-size:14px;gap:10px;justify-content:flex-start;text-align:left}
+nav button[aria-current=true],.navbtn[aria-current=true]{font-weight:500;color:var(--fg)}
+.navbtn[aria-current=true]{background:var(--soft)}
+nav button svg,.navbtn svg{color:var(--accent)}
+aside .push{flex:1;min-height:12px}
+.sideinfo{border-top:1px solid var(--line);margin:12px 6px 0;padding:16px 4px 0;overflow-wrap:anywhere}
+.sideinfo b{font-size:13px;font-weight:500}.sideinfo small{font-size:12px;line-height:1.6}
+nav,.segments{position:relative;isolation:isolate}
+.thumb{position:absolute;pointer-events:none;z-index:-1;inset:3px auto 3px 0;width:64px;transform-origin:left center;border-radius:6px;background:var(--sel);box-shadow:0 1px 3px #0002,0 0 0 .5px var(--line)}
+nav .thumb{width:100%;height:36px;top:0;box-shadow:none;background:var(--soft);border-radius:8px}
+.segments{display:flex;align-items:center;background:var(--surface);padding:3px;border-radius:9px}
+.segments button{padding:3px 12px;background:transparent;min-height:26px;border-radius:6px;color:var(--sub);font-size:13px;font-weight:500}
+.segments button[aria-pressed=true]{color:var(--fg)}
+main{overflow-x:hidden;overflow-y:auto;min-width:0;scrollbar-gutter:stable;scroll-padding-top:calc(var(--header) + 12px)}
+header{position:sticky;top:0;background:var(--bg);height:var(--header);z-index:8}
+header,section,#warning{max-width:1380px;margin:0 auto;padding:0 var(--pad)}
+section{padding-bottom:24px}
+header button{min-width:32px;min-height:32px;padding:6px}
+#memoryBtn{background:none;padding:4px 8px;color:var(--sub);font-size:13px}
+#feedback{position:fixed;z-index:12;top:var(--header);right:var(--pad);border:1px solid var(--line);background:var(--sel);color:var(--fg);padding:8px 16px;box-shadow:0 6px 18px #0002;border-radius:10px;pointer-events:none;max-width:55%}
+#warning{color:var(--warn);font-size:13px;padding-bottom:12px}
+#stats,.driveFacts{display:grid;grid-template-columns:1.05fr 1fr 1.08fr;padding:10px 0 20px;border-bottom:1px solid var(--line)}
+.headline,.driveFacts>div{display:flex;flex-direction:column;gap:0;align-items:flex-start;padding:0 20px;min-width:0;border-radius:0;border-left:1px solid var(--line);background:transparent;white-space:normal;text-align:left}
+.headline:first-child,.driveFacts>div:first-child{border:0;padding-left:0}
+.headline:last-child,.driveFacts>div:last-child{padding-right:0}
+:is(.headline,.driveFacts) .withIcon{font-size:13px;color:var(--sub);font-weight:500}
+.withIcon svg{width:16px;height:16px;color:var(--mute)}
+.value{font-size:clamp(26px,3.1vw,38px);letter-spacing:-.02em;line-height:1.25;font-weight:500;white-space:nowrap;padding:4px 0}
+.value span{font-size:.52em;margin-left:4px;letter-spacing:0;font-weight:500}
+.headline small{font-size:12.5px}
+.overviewColumns{display:grid;grid-template-columns:minmax(0,1.87fr) minmax(253px,1fr);gap:24px;padding:20px 0;border-bottom:1px solid var(--line);align-items:stretch}
+.overviewColumns.beneath{border:none;padding-bottom:4px}
+.column{min-width:0;display:flex;flex-direction:column}
+.column>.line:last-child{margin-top:auto}
+#recentRead{font-size:13px;min-width:0}
+#recentPlot{flex:1;padding:4px 0;display:flex;align-items:center}
+#recentPlot .trend{width:100%;--plot-h:clamp(104px,16vh,168px)}
+#gauges,#diskSummary{border-left:1px solid var(--line);padding-left:22px}
+#gauges{display:flex;flex-direction:column;align-items:stretch;justify-content:space-around;gap:16px}
+.gaugeCard{display:flex;justify-content:flex-start;text-align:left;padding:0;gap:16px;background:none;white-space:normal;line-height:1.6}
+.gaugeCard>svg,.diskName>svg{width:14px;height:14px;color:var(--mute)}
+.dialLegend{min-width:0;flex:1}.dialLegend>span{font-size:13px;white-space:nowrap;color:var(--sub)}
+.dial{width:86px;aspect-ratio:1;position:relative;flex:none;display:grid;place-items:center}
+.dial svg{display:block;position:absolute;inset:0;width:100%;height:100%;stroke:none;stroke-linecap:butt;transform:none}
+.dialText{text-align:center;line-height:1.18}.dialText strong{font-size:19px;letter-spacing:-.02em;font-weight:600}.dialText small{font-size:11px}
+.sectionLink{padding:0;background:none}.sectionLink span{color:var(--mute)}
+#writers{display:flex;flex:1;gap:22px;align-items:center;justify-content:flex-start;min-height:140px;margin:8px 0}
+#writers .dial{width:clamp(100px,11vw,144px)}#writers .dialText strong{font-size:26px}#writers .dialText small{font-size:13px}
+.writerLegend{min-width:0;flex:1}.writer,.entry{width:100%;display:flex;align-items:center;justify-content:flex-start;padding:6px;gap:8px;background:none;text-align:left;min-height:40px;font-size:14px}
+.writer .other,.writerLegend .other{margin:0 0 0 24px;color:var(--mute);font-size:12px}
+.writer b,.entry b{font-size:13px;font-weight:500}.part{color:var(--mute);text-align:right;font-size:13px;min-width:40px}
+#diskSummary{background:none;padding-right:0;border-radius:0;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:18px;white-space:normal;text-align:left}
+.diskName{display:flex;align-items:center;gap:10px}
+.diskName h2{font-size:15px;overflow-wrap:anywhere}.diskName small{margin-top:4px}
+.diskName .brandIcon{width:70px;height:70px;margin-left:-6px}
+.vitals{display:flex;flex-wrap:wrap;gap:14px;color:var(--fg);font-size:14px;font-weight:500}
+.vitals svg{color:var(--accent)}.driveFlag{color:var(--sub);font-size:13px}
+.driveFlag svg{color:var(--good)}.driveFlag.caution,.driveFlag.caution svg{color:var(--warn)}
+.trend{--plot-h:118px;display:grid;grid-template-columns:76px minmax(0,1fr);gap:16px;margin:16px 8px 28px 0}
+.trendScale,.trendGrid{height:var(--plot-h);position:relative}
+.trendScale small{position:absolute;transform:translateY(50%);right:0;font-size:11.5px;white-space:nowrap}
+.trendGrid{background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 25%);border-top:1px solid var(--line);color:var(--blue)}
+#swapPlot .trendGrid{color:var(--teal)}
+.curve{display:block;position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;stroke:none;fill:none}
+.probe{position:absolute;display:block;background:none;top:0;height:100%;padding:0;border-radius:2px;overflow:visible;color:inherit}
+.probe:disabled{opacity:1}.probe:active:not(:disabled){background:transparent}
+.probe i{width:8px;height:8px;display:block;position:absolute;background:currentColor;left:var(--cx);border-radius:50%;transform:translate(-50%,50%);border:1.5px solid var(--bg);box-shadow:0 0 0 .5px currentColor}
+.probe.dense i{opacity:0}
+.probe.incomplete i{background:var(--bg);border:2px solid currentColor;box-shadow:none}
+.probe small{position:absolute;top:calc(100% + 5px);left:var(--cx);font-size:11.5px}
+.probe .center{transform:translateX(-50%)}.probe .edgeR{transform:translateX(-100%)}
+.probe:where(:focus-visible,:hover,[aria-pressed=true]) i{height:11px;width:11px;opacity:1;z-index:2}
+.probe:where(:focus-visible,:hover,[aria-pressed=true]):before{content:"";position:absolute;top:0;bottom:0;left:var(--cx);width:1px;background:currentColor;opacity:.4}
+.inspect{min-height:20px;line-height:20px}
+.emptyPlot,.empty{padding:14px;font-size:13px;color:var(--mute);text-align:center}
+.emptyPlot{position:absolute;inset:0;display:grid;place-content:center;background:var(--bg);pointer-events:none}
+.badge{display:inline-grid;align-items:center;justify-content:center;flex:0 0 auto;border-radius:7px;width:26px;height:26px;background:var(--soft);color:var(--accent)}
+.badge img{width:100%;height:100%;object-fit:contain}.badge.loaded{background:none;display:block}
+.badge svg{width:17px;height:17px}
+.kind-chip{color:var(--sub);background:var(--rim)}.kind-ai{color:var(--purple);background:color-mix(in srgb,var(--purple) 15%,transparent)}
+.kind-code{color:var(--teal);background:color-mix(in srgb,var(--teal) 15%,transparent)}
+.sourceTitle{padding-bottom:12px}.plotCaption{margin:14px 0 0}.plotCaption strong{font-size:18px}
+#readMore{margin:0 0 8px}summary{color:var(--accent);font-size:13px;padding:6px 0}
+#partial:before{content:'';display:inline-block;border:2px solid var(--blue);width:5px;height:5px;margin-right:6px;border-radius:50%}
+#sources .split,.pair{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start;padding-top:16px;border-top:1px solid var(--line)}
+.pair{margin-top:16px}
+#find{flex:1;max-width:160px;min-width:90px}
+#filters button{padding:3px 10px}
+.entry.current{background:var(--soft);color:var(--accent)}.entry.current b{color:var(--fg)}
+.entry .part{min-width:46px}
+.detail{position:sticky;top:calc(var(--header) + 4px);overflow-y:auto;max-height:calc(100vh - var(--header) - 24px);border-radius:14px;background:var(--surface);padding:16px 20px;overflow-wrap:anywhere}
+.detail>*+*{margin-top:10px}.detail .value{font-size:26px}.detail .dial{width:56px}.detail .dial strong{font-size:13px}.detail .dial .dialText small{font-size:10px}
+.detail .sourceHeading .badge{width:38px;height:38px}.sourceHeading .badge svg{width:22px;height:22px}
+.detail .line{flex-wrap:wrap}
+.miniGraph{position:relative;height:44px;margin:12px 4px;color:var(--blue)}
+.miniHit{position:absolute;width:12px;min-height:0;height:12px;transform:translate(-50%,50%);border-radius:50%;padding:0;background:none;color:inherit}
+.miniHit.peak:after,.miniHit[aria-pressed=true]:after,.miniHit:hover:after{content:'';border-radius:50%;background:currentColor;width:7px;height:7px;display:block}
+.miniTicks{font-size:11px;margin-top:4px}
+input{min-width:0;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:13px;background:var(--bg)}
+input[type=number]{text-align:right;width:96px}input[type=date]{width:132px;min-height:32px}
+.calendar{position:relative;display:flex;align-items:center;justify-content:center}
+.calendar span{pointer-events:none;position:absolute;inset:0;display:grid;place-items:center;background:var(--surface);font-size:13px;border-radius:8px}
+.calendar.filled span,.calendar:focus-within span{visibility:hidden}
+.calendar:not(.filled):not(:focus-within) input{opacity:.001}
+#memSummary{display:grid;grid-template-columns:auto 1.6fr 1fr 1fr;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding:6px 0 16px}
+#memSummary .dial{width:104px}#memSummary .dialText strong{font-size:23px}
+#memSummary .value{font-size:24px}
+.ramSpec h2{font-size:15px}.memoryKey{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+.memoryKey .keyDot{width:7px;height:7px}.memoryKey .withIcon{gap:5px}
+.swapNow{padding:4px 0 4px 16px;border-left:1px solid var(--line);font-size:13px}
+#redLimit{font-size:12px}
+#swapPlot .trend{--plot-h:106px}
+#memory .pair .value{font-size:26px}
+#memory details.explain{margin-top:20px}
+.legend{display:grid;grid-template-columns:12px auto 1fr;gap:8px 12px;align-items:center;margin:8px 0 16px}
+.driveArticle+.driveArticle{margin-top:24px}
+.identity{gap:16px}.identity .brandIcon{width:82px;height:82px;margin-left:-8px}.identity h2{font-size:20px}.identity p{font-size:13px}
+.driveFacts{grid-template-columns:repeat(4,1fr);margin:12px 0 0}.driveFacts .value{font-size:25px}
+.wear{display:flex;gap:20px;padding:16px 0;align-items:center}.wear .dial{width:106px}.wear .dial strong{font-size:24px}
+.lifeNote h2{font-size:18px}.lifeNote p,.lifeNote small{margin-top:4px}
+.limitRow{border-top:1px solid var(--line);padding-top:14px}
+.limitRow strong{font-size:20px}
+.driveArticle details{margin-top:6px}.diagnostics .line{padding:4px 0}
+.editDrive{display:flex;align-items:end;gap:12px;margin:6px 0 8px}.editDrive label{display:grid;gap:4px;font-size:13px}
+.volumeStatus{margin-top:12px;padding-top:16px;border-top:1px solid var(--line);gap:36px}.volumeStatus .value{font-size:24px}
+.row:not(.entry),.field{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:none}
+#alerts .row{flex-wrap:wrap}#alertList .grow{min-width:222px}#alertList>.row>svg{color:var(--amber)}
+.block{margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
+.block h2{margin-bottom:8px}
+.field>svg{color:var(--accent);margin:0 4px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
+.unit{width:32px;font-size:13px;color:var(--sub)}
+#settings .saveBar{position:sticky;top:calc(var(--header) - 1px);background:var(--bg);padding:12px 0;z-index:3}
+#settings input[type=number]{scroll-margin-block:160px 30px}
+input[role=switch]{appearance:none;-webkit-appearance:none;position:relative;width:34px;height:20px;border-radius:10px;background:var(--rim);flex-shrink:0;box-shadow:inset 0 0 0 1px var(--line);padding:0;margin:0;border:0}
+input[role=switch]::after{content:'';display:block;position:absolute;top:2px;left:2px;height:16px;width:16px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003}
+input[role=switch]:checked{background:#0879de}input[role=switch]:checked::after{transform:translateX(14px)}
+input:invalid{border-color:var(--bad)}
+@media(hover:hover) and (pointer:fine){
+ button:not(:disabled):not(.probe,.miniHit,.link,.headline,.sectionLink,.gaugeCard,.brand,#diskSummary,.primary):hover{background-color:var(--line)}
+ button.primary:hover{background-color:#005bb4}
+ button.link:hover{text-decoration:underline}
+ :is(.headline,.gaugeCard,.sectionLink,#diskSummary,.brand):hover{color:var(--accent)}
+ button.entry.current:hover,nav button[aria-current=true]:hover{background-color:var(--soft)}
+}
+@media(prefers-reduced-motion:no-preference){
+ :root:not(.keyboard) .thumb.glide{transition:transform 200ms var(--out)}
+ :root:not(.keyboard) button{transition:transform 120ms var(--out)}
+ :root:not(.keyboard) :is(header,.segments,.field,#preferences) button{transition:transform 120ms var(--out)}
+ :root:not(.keyboard) :is(header,.segments,.field,#preferences) button:active:not(:disabled){transform:scale(.97)}
+ :root:not(.keyboard) input[role=switch]{transition:background-color 160ms ease}
+ :root:not(.keyboard) input[role=switch]::after{transition:transform 180ms var(--out)}
+}
+@media(max-width:1030px){
+ :root{--sideWidth:158px;--pad:20px}
+ aside{padding:12px 8px}.brandIcon{width:46px;height:46px}.brand{gap:4px}.brand b{font-size:15px}
+ nav button,.navbtn{gap:8px;padding:6px 9px}
+ .overviewColumns{gap:14px;grid-template-columns:minmax(0,1.7fr) minmax(216px,1fr)}
+ #gauges,#diskSummary{padding-left:12px}.gaugeCard{gap:8px}.dial{width:70px}.dialText strong{font-size:16px}
+ .gaugeCard>svg{display:none}.dialLegend>span{font-size:12px}
+ .writer{font-size:13px;gap:6px;padding:4px 2px}.writer .badge{width:22px;height:22px}
+ #writers{gap:12px}#writers .dial{width:88px}#writers .dialText strong{font-size:20px}
+ .segments button{padding:3px 9px}
+ .diskName .brandIcon{height:54px;width:54px}
+ .headline,.driveFacts>div{padding:0 12px}.headline small,.headline .withIcon{font-size:12px}
+ .headline .value{font-size:26px}
+ .trend{grid-template-columns:68px 1fr;gap:10px}.trendScale small,.probe small{font-size:11px}
+ #sources .split,.pair{grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:16px}
+ #filters button{padding:3px 7px}#find{width:90px}
+ .detail{padding:14px}.entry{gap:6px;padding:6px 4px}
+ .fields{grid-template-columns:1fr}
+ #memSummary{gap:10px;grid-template-columns:auto 1.45fr 1fr 1fr}
+ #memSummary .dial{width:84px}#memSummary .value{font-size:21px}.swapNow{padding-left:8px}
+ .driveFacts .value{font-size:21px}
+}
+@media(max-height:660px){
+ :root{--header:54px}
+ #stats{padding:2px 0 12px}.overviewColumns{padding:12px 0}
+ #recentPlot .trend,.trend,#swapPlot .trend{--plot-h:84px;margin:10px 8px 24px 0}
+ #gauges{gap:8px}#writers{min-height:108px;margin:4px 0}
+ .writer,.entry{min-height:32px;padding:3px 4px}
+ #sources .split,.pair{padding-top:10px}
+ #memSummary{padding:0 0 10px}
+}
+@media(prefers-contrast:more){
+ :root{--line:var(--mute);--sub:var(--fg)}
+ .thumb{outline:1px solid var(--fg)}button[aria-pressed=true]:not(.probe,.miniHit),button[aria-current=true]{outline:1px solid var(--accent)}
+}
+.deviceMark{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:var(--soft);color:var(--accent);flex:none}
+.deviceMark svg{width:25px;height:25px;stroke-width:1.5}
+.firstSample{width:100%;background:none;gap:18px;align-items:center;text-align:left;justify-content:flex-start;padding:10px 0}
+.firstSample svg{width:56px;height:56px;color:var(--blue);stroke-width:1.4}
+.firstSample .value{font-size:28px}
+.probe[aria-pressed=true] i,.probe:hover i,.probe:focus-visible i{opacity:1}
+.probe.incomplete i{opacity:1}
+#device{display:none}
+.detail .dial{margin-right:4px}
+@media(max-width:960px){.deviceMark{width:34px;height:34px}.deviceMark svg{width:21px;height:21px}}
+@media(max-height:660px){#writers .dial{width:84px}#writers .writer{min-height:32px;padding:3px 4px}}
+.dialText{max-width:74%;overflow:hidden}.dialText small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#home #writers .dialText strong{font-size:clamp(17px,2.1vw,26px)}
+#home .headline .withIcon{min-height:22px}
+@media(max-height:660px){.overviewColumns{padding:8px 0}.writerLegend .other{margin-left:0}#writers{margin:0}#diskSummary{gap:10px}}
+#diskSummary{gap:12px}
+#diskSummary small{font-size:12.5px}
+#diskSummary>.driveFlag{margin-top:4px}
+nav button[aria-current=true],.segments button[aria-pressed=true]{color:var(--accent)}
+@media(max-height:660px){#diskSummary{gap:6px}}
+#miniDevice{display:none}
+.runStatus{order:1;min-width:84px;border-left:1px solid var(--line);padding-left:14px;margin-left:4px}
+.runStatus b{font-size:12px;font-weight:500}
+.runStatus small{font-size:11px}
+header #refresh{order:2}header #toggle{order:3}
+.detail{scrollbar-width:thin;scrollbar-color:var(--mute) transparent}
+.detail.moreBelow{mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent)}
+#memory .entry{padding:4px;min-height:34px}
+#memory .pair .gapTop{margin:8px 0 0}
+#memory .pair>div:last-child{padding-bottom:8px}
+#settings .field>div{min-width:0}
+#settings .field:not(:has(input[type=checkbox]))>.grow{white-space:nowrap}
+#settings .field{gap:8px}
+#settings .field>.unit{width:32px}
+@media(max-width:980px){
+ .runStatus{min-width:0;padding-left:10px}
+ .runStatus small{font-size:10px}
+ header .flex{gap:5px}
+ #memoryBtn{padding:3px 2px}
+ .trend{grid-template-columns:68px 1fr}
+ #sources .detail{padding:12px 14px}
+ #sources .detail>*+*{margin-top:6px}
+ #sources .detail .dial{width:48px}
+ #sources .detail .value{font-size:22px}
+}
+@media(max-height:660px){.sourceTitle{padding-bottom:6px}.plotCaption{margin-top:6px}.detail{padding:12px 14px}}
+.byDay .probe i,.byDay .probe:hover i{width:60%;max-width:36px;border-radius:4px 4px 0 0;bottom:0;transform:translateX(-50%);box-shadow:none;border:0;background:var(--blue)}
+.byDay .probe.incomplete i{background:repeating-linear-gradient(120deg,var(--blue) 0 3px,transparent 3px 5px),var(--soft)}
+.byDay .probe:hover i{background-color:var(--accent)}
+.byDay .probe:hover:before,.byDay .probe:focus-visible:before{display:none}
+@media(max-width:950px){.byDay .probe small{font-size:10.5px}}
+#writers .dialText{display:flex;flex-direction:column;align-items:center;gap:1px}
+#writers .dialText .diskUnit{font-size:12px;font-weight:500}
+#home #writers .dialText strong{font-size:clamp(16px,1.8vw,22px);letter-spacing:-.03em}
+#home #writers .dialText small{font-size:11px}
+@media(max-width:980px),(max-height:660px){#home #writers .dialText small,#writers .dialText .diskUnit{font-size:10px}#home #writers .dialText strong{font-size:15px}}
+#stats .headline small{overflow-wrap:anywhere}
+.driveFlag.muted,.driveFlag.muted svg{color:var(--mute)}
+.brand{display:grid;grid-template-columns:auto 1fr auto;grid-gap:4px;min-height:58px;margin-bottom:18px;padding:0 3px;white-space:normal}
+.brand b{font-size:14px;text-align:left;line-height:1.25}
+.brand>span{font-size:13px;color:var(--mute)}
+.brand .brandIcon{width:54px;height:54px}
+.languageRow{margin-bottom:16px;padding-top:4px}
+.languageRow select{min-width:148px;background:var(--surface);color:var(--fg);font:inherit;border:1px solid var(--line);border-radius:7px;padding:5px 12px}
+:lang(en) .segments button{padding-inline:9px}
+:lang(en) .diskName h2{font-size:14px}
+:lang(en) .headline .withIcon{font-size:12px}
+:lang(en) #stats .headline small{font-size:12px}
+:lang(en) .runStatus{min-width:0}
+:lang(en) #stats{grid-template-columns:1.1fr 1fr 1.1fr}
+:lang(en) #memSummary{grid-template-columns:auto 1.4fr 1fr 1fr}
+:lang(en) #memSummary .lamp{font-size:12px}
+:lang(en) #writerSpan{font-size:12px}
+:lang(en) .detail h2{overflow-wrap:anywhere}
+:lang(en) #settings .field:not(:has(input[type=checkbox]))>.grow{white-space:normal}
+:lang(en) .inspect{line-height:1.4}
+:lang(en) .unit{min-width:34px}
+@media(max-width:1000px){
+ .brand .brandIcon{width:45px;height:45px}.brand b{font-size:13px}
+ :lang(en) nav button{font-size:13px;gap:6px;padding-inline:6px}
+ :lang(en) .segments button{padding-inline:6px;font-size:12px}
+ :lang(en) #filters button{padding-inline:5px}
+ :lang(en) #writerSpan{font-size:11.5px}
+ :lang(en) #stats .withIcon{gap:4px;font-size:11.5px}
+ :lang(en) #settings .field>div{white-space:normal}
+ :lang(en) #memSummary .lamp{white-space:normal}
+ :lang(en) .value{font-size:23px}
+ :lang(en) #swapMode{gap:0}
+ :lang(en) #redLimit{font-size:11px}
+ :lang(en) .gaugeCard{gap:6px}
+ :lang(en) .dialLegend>span{white-space:normal}
+ :lang(en) .editDrive{flex-wrap:wrap}
+}
+#home .column>.line:last-child button{white-space:nowrap}
+#home #writerSpan{min-width:0}
+#settings .languageRow{padding:6px 0 16px}
+:lang(en) .headline .withIcon{white-space:normal}
+:lang(en) .writer,.entry{min-width:0}
+:lang(en) .field small{line-height:1.4}
+:lang(en) #memory .swapNow{min-width:0}
+:lang(en) #memory .swapNow>.value{font-size:21px}
+:lang(en) #memory .swapNow .lamp{white-space:normal}
+:lang(en) #memSummary .ramSpec>.value{font-size:22px}
+:lang(en) .editDrive label{min-width:0}
+:lang(en) .driveFacts .withIcon{white-space:normal}
+:lang(en) #header .flex{min-width:0}
+@media(max-width:950px){:lang(en) #memSummary .ramSpec>.value{font-size:19px}:lang(en) .diskName h2{font-size:13px}:lang(en) .writer b{font-size:12px}}
+</style>
+</head>
+<body>
+<aside>
+<button class="brand" onclick="post('brandMenu')" title="應用程式選單" aria-haspopup="menu"><img class="brandIcon" alt=""><b>Mac SSD Wear</b><span aria-hidden="true">⌄</span></button><nav id="nav" aria-label="監測項目"></nav>
+<div class="push"></div>
+<div id="miniDevice"><small id="device"></small></div><button id="settingsNav" class="navbtn">設定</button>
+
+</aside>
+<main id="main">
+<header><h1 id="title">總覽</h1><div class="flex"><div class="runStatus"><b id="status">正在讀取…</b><small id="updated"></small></div><button id="memoryBtn" title="查看記憶體換出"><span id="smallLamp" class="lamp"></span><span aria-hidden="true">›</span></button><button id="refresh" aria-label="立即更新" title="立即更新"></button><button id="toggle" disabled></button></div></header>
+<div id="warning" role="alert" hidden></div><div id="feedback" role="status" hidden></div>
+<section id="home">
+<div id="stats"></div>
+<div class="overviewColumns">
+<div class="column">
+<div class="line"><h2 id="mainPlotTitle">即時寫入速率</h2><div class="segments" id="overviewMode"></div></div>
+<div id="recentPlot"></div>
+<div class="line"><span class="inspect" id="recentRead"></span><button class="link" id="toLive">各時段 ›</button></div>
+</div><div id="gauges"></div>
+</div>
+<div class="overviewColumns beneath">
+<div class="column">
+<div class="line"><button class="sectionLink" id="analysisButton">寫入來源 <span>›</span></button><div class="segments" id="writerMode"></div></div>
+<div id="writers"></div>
+<div class="line"><small id="writerSpan"></small><button id="toHistory" class="link">系統紀錄 ›</button><button class="link" id="toNow">程序明細 ›</button></div>
+</div>
+<button id="diskSummary" title="SSD 健康度"></button>
+</div>
+</section>
+<section id="sources" hidden>
+<div class="line wrap sourceTitle"><div class="segments" id="dataMode"></div><small id="scope"></small></div>
+<div class="line wrap"><div id="periods" class="segments"></div><div class="flex"><label class="calendar"><span>選擇日期…</span><input type="date" id="onDate" aria-label="選擇日期"></label><button id="sync">更新系統紀錄</button></div></div>
+
+<div class="line plotCaption"><h2 id="plotLabel"></h2><button class="link" id="deselect">顯示全部時段</button><strong id="total"></strong></div>
+<div id="historyPlot"></div><div class="line wrap"><div id="hover" class="inspect"></div><small id="partial" hidden>空心點代表未全程監測</small></div>
+<details id="readMore"><summary>統計與資料範圍</summary><div id="chartFoot"><small id="method"></small><small id="periodNote"></small><div id="contextInfo" class="note"></div></div></details><div class="split"><div><div class="line wrap"><div id="filters" class="segments"></div><input id="find" type="search" placeholder="搜尋來源" aria-label="搜尋來源或程序"></div><div id="subtotal" class="note gapTop"></div><div id="ranking" class="list"></div></div>
+<div id="detail" class="detail"></div></div>
+</section>
+<section hidden id="memory">
+<div id="memSummary"></div>
+<div class="line wrap gapTop"><h2>記憶體換出量</h2><div id="swapMode" class="segments"></div></div>
+<div id="swapPlot"></div><div id="swapRead" class="inspect"></div>
+<div class="line wrap"><small id="swapSource"></small></div>
+<div class="pair"><div><h2>程序記憶體用量</h2><div id="ramList" class="list"></div><small>只計可讀取的程序。用量高不一定會造成換出。</small></div>
+<div><h2 id="peakLabel">近 7 天換出高峰</h2><div id="swapHistory"></div></div></div>
+<div class="block" id="redEvent" hidden></div>
+<details class="explain"><summary>燈號與記憶體換出說明</summary><div class="legend" id="legend"></div>
+<small>每 5 秒檢查一次，計算最近約 60 秒的換出量。綠燈只代表最近沒有新增換出。其他程式仍可能寫入 SSD。灰燈代表監測暫停、資料不足，或讀不到換出資料。</small>
+<small>已用交換空間是目前占用的容量。換出量由新增的換出頁數換算，不能當成 SSD 的實際寫入量。</small></details>
+</section>
+<section hidden id="health"><div id="driveInfo"></div></section>
+<section hidden id="alerts"><h2>警報紀錄</h2><small>保留最近 100 筆。同一類警報每小時最多記錄並通知一次。</small><div id="alertList"></div>
+<div class="block"><div class="line wrap"><h2>大檔紀錄</h2><div class="flex"><button class="link" id="toFileLimit"></button><button id="chooseFolder">選擇資料夾…</button></div></div><p class="note" id="watchNote"></p><div id="fileList"></div></div></section>
+<section hidden id="settings">
+<div class="field languageRow"><label for="language">語言</label><select id="language"><option value="auto">跟隨系統</option><option value="zh-Hant" lang="zh-Hant">繁體中文</option><option value="en" lang="en">English</option></select></div>
+<form id="preferences">
+<div class="line"><h2>監測方式</h2><small>切換後立即生效，不必按儲存</small></div>
+<div id="switches"></div>
+<div class="field"><div>登入時自動開啟<small id="loginHint"></small></div><button type="button" id="login">開啟</button></div>
+<div class="line saveBar"><h2>警報與保留天數</h2><button class="primary" type="submit" id="save">儲存數值</button></div><div><small>修改後須按「儲存數值」。紅燈依最近 60 秒的換出量判斷，其他警報填 0 即可關閉。</small><div id="redSetting"></div><div id="limits" class="fields"></div></div>
+
+<div class="block"><div class="line"><h2>大檔監看</h2><div class="flex"><button type="button" id="unwatch">停止監看</button><button type="button" id="folder">選擇資料夾…</button></div></div><p class="wide" id="folderName"></p><div id="fileLimits" class="fields"></div>
+<small>只記錄所選資料夾及子資料夾的檔案變動。移入、覆寫或短暫存在的檔案可能漏記。</small></div>
+<div class="block"><div class="line"><h2>本機資料</h2><button type="button" id="clear" class="danger">清除紀錄…</button></div>
+<div id="retention"></div><small>縮短保留天數會移除過期紀錄。資料只留在這台 Mac，每 30 分鐘自動存檔。</small><small class="mono" id="recordLocation"></small></div>
+</form>
+</section></main>
+<script>/*SOURCES*/</script><script>/*UI*/</script>
+</body></html>
