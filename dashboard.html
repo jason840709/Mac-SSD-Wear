@@ -474,6 +474,98 @@ header #refresh{order:2}header #toggle{order:3}
 #alertList details:not([open]){padding-bottom:0}
 @media(min-width:866px){#alerts .logData>.eventData{border-left:1px solid var(--line);padding-left:18px}}
 #memory .pair{padding-bottom:10px}
+#driveInfo .wear{gap:24px;padding:20px 0;border-bottom:1px solid var(--line)}
+.tbwTitle{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tbwTitle h2{font-size:15px;font-weight:600}
+.tbwOrigin{font-size:12px;font-weight:500;color:var(--accent);background:var(--soft);padding:2px 8px;border-radius:6px}
+.tbwValue{display:block;letter-spacing:-.025em;font-size:clamp(28px,3vw,36px);line-height:1.25;margin-top:3px}
+#driveInfo .lifeNote small{color:var(--sub)}
+#metrics{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin:16px 0 8px;border-block:1px solid var(--line);padding-block:12px}
+.metric{padding-inline:14px;border-left:1px solid var(--line);min-width:0}
+.metric:first-child{padding-left:0;border:0}
+.metric:last-child{padding-right:0}
+.metric b{font-size:clamp(16px,1.92vw,24px);font-weight:550;letter-spacing:-.02em}
+.metric.accent b{color:var(--accent)}.metric.iris b{color:var(--purple)}
+#sources #scope{max-width:none;color:var(--sub);font-weight:500}
+#sources #scope.limited{color:var(--warn)}
+#account:empty,#hover:empty,#partial:before{display:none}
+#historyPlot .trend{--plot-h:100px;margin-bottom:24px}
+#sources .chartBottom{margin:0 0 10px}
+#sources #rankScope{margin:6px 0 0}
+#sources .plotCaption{margin-top:12px}
+.byDay .probe[aria-pressed=true] i{outline:2px solid var(--fg);outline-offset:2px}
+#historyPlot:has([aria-pressed=true]) .probe[aria-pressed=false] i{opacity:.38}
+#historyPlot .byDay .probe.missing{pointer-events:none}
+#historyPlot .byDay .probe.missing small{opacity:.65}
+@media(max-width:1000px){.metric{padding-inline:6px}.metric small,#sources #scope,#account{font-size:11.5px}.metric b{font-size:16px}#historyPlot .trend{--plot-h:78px}#metrics{margin-top:10px;padding-block:7px}}
+#memory .meter{height:4px;background:var(--rim);margin-top:6px;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%}
+#home #writerSpan{font-size:11.5px}
+#current-red,#current-day,#current-hour{color:var(--accent)}
+#sources .byDay .probe.missing{background:var(--line);opacity:.32}
+#sources .byDay .probe.missing small{opacity:1}
+#sources .byDay .probe.missing{background:linear-gradient(var(--line),var(--line)) center/55% 100% no-repeat;opacity:.72}
+#coverage{display:grid;gap:3px;width:78px}
+#coverage small{white-space:nowrap;font-size:11px}
+#coverage span{background:var(--rim);height:4px;border-radius:4px;overflow:hidden}
+#coverage i{display:block;background:var(--blue);height:100%;min-width:1px}
+#sources #scope{max-width:none}
+#sources .sourceTitle .flex{flex-wrap:wrap}
+#peakJump{color:var(--purple)}
+#sources #account{font-size:12px}
+#alertList .reason h2{font-size:15px}
+#sources #historyPlot .trend{--plot-h:94px;margin-top:12px}
+#sources .rankHead{padding-bottom:2px}
+#sources .detail .sourceHeading{padding-block:3px}
+@media(max-width:980px){#sources #coverage{width:68px}#sources #account{font-size:11px}#metrics{margin-bottom:5px}#sources .sourceTitle .flex{gap:6px}}
+#sources .byDay .probe.missing{background:none;opacity:1}
+#kernelContext{display:flex;gap:12px;align-items:center;margin:3px 0}
+#kernelContext span{font-size:12px;color:var(--sub)}
+#kernelContext b{font-weight:500}
+#sources #account{font-size:12px}
+#sources #counterNote{margin-top:2px}
+#sources .metric b{font-size:clamp(16px,1.85vw,24px)}
+#sources .plotCaption{margin-top:6px}
+#sources .chartBottom{margin-bottom:6px}
+#sources .split{padding-top:8px}
+#sources #historyPlot .trend{--plot-h:88px}
+#sources .sourceTitle{padding-bottom:9px}
+#kernelContext b{font-size:13px;color:var(--fg)}
+#account{font-variant-numeric:tabular-nums}
+#sources .metric small{white-space:normal}
+@media(max-width:940px){#sources .metric b{font-size:15px}#sources .metric small{font-size:11px}}
+#driveGap{font-size:12px;color:var(--sub)}
+#kernelContext{font-variant-numeric:tabular-nums}
+#memory .ramSpec .radialKey{flex-wrap:wrap}
+#home #writerSpan{white-space:normal}
+#earlier{font-size:12px}
+#sources .sourceTitle{gap:4px}
+#sources .sourceTitle .flex{gap:8px}
+#alertList .priorAlerts{padding-left:18px;border-left:2px solid var(--line)}
+#largeFiles .link{background:var(--surface);padding:6px 10px}
+#largeFiles #watchNote{margin-top:16px}
+#kernelContext:not([hidden]){padding:5px 10px;background:var(--soft);border-radius:6px;justify-content:space-between}
+#kernelContext b{font-weight:600;font-size:15px}
+#sources #account{min-width:0}
+#sources .detail{padding-block:12px}
+#sources .detail>*+*{margin-top:6px}
+#sources .detail .miniGraph{height:38px;margin-block:8px}
+#sources .detail .sourceHeading{top:-12px}
+#sources .rankHeader{padding-bottom:5px}
+#sources .split{gap:16px}
+#sources #metrics{margin-top:12px;padding-block:9px}
+#sources .trend{margin-bottom:22px}
+#sources .sourceTitle{padding-bottom:7px}
+#sources #historyPlot .trend{--plot-h:80px}
+#settings .field small{white-space:normal}
+nav button[aria-current=true]:focus-visible,.segments button[aria-pressed=true]:focus-visible{outline-width:1px;outline-offset:0}
+#alertList .event{scroll-margin-top:10px}
+#redSetting .field .unit{min-width:48px}
+#writeExplain{margin:8px 0 4px}#memSummary .lamp{font-weight:500}
+.lampRules{display:grid;grid-template-columns:.8fr 1fr 1.3fr;font-size:13px;background:var(--surface);border-radius:10px;padding:10px 14px;gap:8px 12px;margin-top:14px;align-items:center}
+.lampRules span{color:var(--sub)}#steadyList{margin-top:20px}#steadyList .event{display:grid;gap:6px}
+#alerts .event summary{white-space:normal}
+#alerts .moment{font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -484,7 +576,7 @@ header #refresh{order:2}header #toggle{order:3}
 
 </aside>
 <main id="main">
-<header><h1 id="title">總覽</h1><div class="flex"><div class="runStatus"><b id="status">正在讀取…</b><small id="updated"></small></div><button id="memoryBtn" title="查看記憶體換出"><span id="smallLamp" class="lamp"></span><span aria-hidden="true">›</span></button><button id="refresh" aria-label="立即更新" title="立即更新"></button><button id="toggle" disabled></button></div></header>
+<header><h1 id="title">總覽</h1><div class="flex"><div class="runStatus"><b id="status">正在讀取…</b><small id="updated"></small></div><button id="memoryBtn" title="查看負載與警報"><span id="smallLamp" class="lamp"></span><span aria-hidden="true">›</span></button><button id="refresh" aria-label="立即更新" title="立即更新"></button><button id="toggle" disabled></button></div></header>
 <div id="warning" role="alert" hidden></div><div id="feedback" role="status" hidden></div>
 <section id="home">
 <div id="stats"></div>
@@ -497,61 +589,73 @@ header #refresh{order:2}header #toggle{order:3}
 </div>
 <div class="overviewColumns beneath">
 <div class="column">
-<div class="line"><button class="sectionLink" id="analysisButton">程式寫入 · 所有磁碟 <span>›</span></button><div class="segments" id="writerMode"></div></div>
-<div id="writers"></div>
-<div class="line"><small id="writerSpan"></small><button id="toHistory" class="link">macOS 紀錄 ›</button><button class="link" id="toNow">程序明細 ›</button></div>
+<div class="line"><button class="sectionLink" id="analysisButton">程式排行 · 所有磁碟 <span>›</span></button><small id="writerMode"></small></div>
+<div id="writers"></div><small id="driveGap" hidden></small>
+<div class="line"><small id="writerSpan"></small><button id="toHistory" class="link">程序明細 ›</button><button class="link" id="toNow">程序明細 ›</button></div>
 </div>
 <button id="diskSummary" title="SSD 健康度"></button>
 </div>
 </section>
 <section id="sources" hidden>
-<div class="line wrap sourceTitle"><div class="segments" id="dataMode"></div><small id="scope"></small></div>
+<div class="line wrap sourceTitle"><div class="flex wrap"><div class="segments" id="dataMode"></div><button class="link" id="earlier" hidden></button></div><div class="flex"><small id="scope"></small><div id="coverage"><small id="coverageLabel"></small><span><i></i></span></div></div></div>
 <div class="line wrap"><div id="periods" class="segments"></div><div class="flex"><label class="calendar"><span>選擇日期…</span><input type="date" id="onDate" aria-label="選擇日期"></label><button id="sync">更新系統紀錄</button></div></div>
 
-<small id="counterNote" hidden></small><div class="line plotCaption"><div class="flex"><h2 id="plotLabel"></h2><small id="binUnit"></small></div><button class="link" id="deselect">顯示全部時段</button><strong id="total"></strong></div>
-<div id="historyPlot"></div><div class="line wrap"><div id="hover" class="inspect"></div><small id="partial" hidden>空心點代表未全程監測</small></div>
-<details id="readMore"><summary>統計與資料範圍</summary><div id="chartFoot"><small id="method"></small><small id="periodNote"></small><div id="contextInfo" class="note"></div></div></details><div class="split"><div><div class="rankHead"><div class="line wrap rankHeader"><h2 id="rankDomain"></h2><small id="rankTime"></small></div><div class="line wrap"><div id="filters" class="segments"></div><input id="find" type="search" placeholder="搜尋來源" aria-label="搜尋來源或程序"></div><div id="subtotal" class="note" aria-live="polite"></div></div><small id="rankScope"></small><div id="ranking" class="list"></div></div>
+<div id="metrics"></div><div class="line wrap"><small id="account"></small><button class="link" id="peakJump" hidden></button></div><div id="kernelContext" hidden></div>
+<div class="line plotCaption"><div class="flex"><h2 id="plotLabel"></h2><small id="binUnit"></small></div><button class="link" id="deselect">顯示全部時段</button><strong id="total"></strong></div>
+<div id="historyPlot"></div><div class="line wrap chartBottom"><div id="hover" class="inspect"></div><small id="partial" hidden>斜線為部分監測，空白為未監測</small></div>
+<div class="split"><div><div class="rankHead"><div class="line wrap rankHeader"><h2 id="rankDomain"></h2><small id="rankTime"></small></div><div class="line wrap"><div id="filters" class="segments"></div><input id="find" type="search" placeholder="搜尋來源" aria-label="搜尋來源或程序"></div><div class="line"><div id="subtotal" class="note" aria-live="polite"></div><small id="rankScope"></small></div></div><div id="ranking" class="list"></div></div>
 <div id="detail" class="detail"></div></div>
 </section>
 <section hidden id="memory">
 <div id="memSummary"></div>
-<div class="line wrap memoryCaption"><div id="ramParts"></div><small>內圈為交換檔，容量由 macOS 自動調整。</small></div>
-<p class="swapDefinition">換出是指 macOS 把部分記憶體資料暫存到啟動磁碟。交換檔仍占用空間時，也可能已經停止換出。</p>
+<div class="line wrap memoryCaption"><div id="ramParts"></div></div>
 <div class="line wrap gapTop"><h2>記憶體換出量</h2><div id="swapMode" class="segments"></div></div>
 <div id="swapPlot"></div><div id="swapRead" class="inspect"></div>
 <div class="line wrap"><small id="swapSource"></small></div>
-<div class="pair"><div><h2>程序記憶體用量</h2><div id="ramList" class="list"></div><small>只計可讀取的程序。用量高不一定會造成換出。</small></div>
+<div class="pair"><div><h2>程序記憶體用量</h2><small>含壓縮記憶體</small><div id="ramList" class="list"></div></div>
 <div><h2 id="peakLabel">近 7 天換出高峰</h2><div id="swapHistory"></div></div></div>
 <div class="block" id="redEvent" hidden></div>
 <details class="explain"><summary>燈號與記憶體換出說明</summary><div class="legend" id="legend"></div>
-<small>燈號只看最近一次取樣。灰燈代表已暫停或還沒有可比較的讀數。綠燈時，其他程式仍可能寫入 SSD。</small>
+<small>燈號反映持續負載。白點表示有未讀事件。灰燈表示暫停或等待取樣。</small>
 <small>macOS 會綜合可用記憶體、快取和換出速率等資訊。RAM 還沒用滿，也可能發生換出。</small>
 <small>換出量按記憶體頁數估算。壓縮和磁碟快取都會影響實際寫入量。</small>
 <small>外圈顯示實體 RAM 的使用比例。內圈顯示交換檔已用量占目前配置容量的比例。macOS 可再調整交換檔的容量。</small></details>
 </section>
 <section hidden id="health"><div id="driveInfo"></div></section>
 <section hidden id="alerts"><div class="line wrap"><div class="segments" id="logMode"></div><small id="logCount" aria-live="polite"></small></div>
-<div id="events"><div id="alertList"></div>
+<div id="steadyList" hidden></div><div id="events"><div id="alertList"></div>
 <details class="logHelp"><summary>記錄與通知方式</summary>
-<small>每次達到門檻就記錄一次。回到門檻以下後再達標，會新增一筆。同類通知每小時最多一次。</small>
+<small>同一波負載只記一次。紅燈保留當時的寫入與記憶體用量。</small>
 <small>保留期限內最多顯示最近 100 筆警報。3.1 版每小時只記一次同類警報，當時省略的事件無法補回。</small></details></div>
-<div class="block" id="largeFiles" hidden><div class="line wrap"><h2>大檔紀錄</h2><div class="flex"><button class="link" id="toFileLimit"></button><button id="chooseFolder">選擇資料夾…</button></div></div><p class="note" id="watchNote"></p><div id="fileList"></div></div></section>
+<div class="block" id="largeFiles" hidden><div class="line wrap"><button class="link" id="toFileLimit"></button><button class="link" id="growthLimit"></button><div class="flex"><button id="chooseFolder">選擇資料夾…</button></div></div><p class="note" id="watchNote"></p><div id="fileList"></div></div></section>
 <section hidden id="settings">
 <div class="field languageRow"><label for="language">語言</label><select id="language"><option value="auto">跟隨系統</option><option value="zh-Hant" lang="zh-Hant">繁體中文</option><option value="en" lang="en">English</option></select></div>
 <form id="preferences">
-<div class="line"><h2>監測方式</h2><small>切換後立即生效，不必按儲存</small></div>
+<div class="line"><h2>監測方式</h2><small>即時生效</small></div>
 <div id="switches"></div>
 <details class="cadence"><summary>更新頻率與容量單位</summary>
-<div class="line"><b>顯示狀態</b><b>RAM 與燈號</b><b>磁碟與程序</b></div>
+<div class="line"><b>顯示狀態</b><b>RAM 與記憶體壓力</b><b>磁碟與程序</b></div>
 <div class="line"><span>選單列面板</span><span>1 秒</span><span>3 秒</span></div>
 <div class="line"><span>主視窗</span><span>1 秒</span><span>5 秒</span></div>
 <div class="line"><span>背景</span><span>2 秒</span><span>30 秒</span></div>
-<small>以上是預定間隔。SMART 約每 5 分鐘讀取，macOS 歷史紀錄約每 4 小時匯入。睡眠期間暫停。</small>
+<small>背景負載升高時，磁碟與程式改為每 5 秒更新。休眠時暫停。</small>
 <small>RAM 與交換檔採用二進位換算。1 MB 為 1,048,576 位元組，1 GB 為 1,073,741,824 位元組（1 GiB）。磁碟和檔案以 10 億位元組為 1 GB。</small>
 </details>
 <div class="field"><div>登入時自動開啟<small id="loginHint"></small></div><button type="button" id="login">開啟</button></div>
-<div class="line saveBar"><h2>警報與保留天數</h2><button class="primary" type="submit" id="save">儲存以下數值</button></div><div><small>紅燈提醒你記憶體大量換出。寫入量、溫度、耗損和大檔門檻填 0，即可停用對應的警報。</small><div id="redSetting"></div><div id="limits" class="fields"></div></div>
-
+<div class="line saveBar"><h2>負載燈號與警報</h2><button class="primary" type="submit" id="save">儲存數值</button></div><div id="redSetting"></div>
+<div class="lampRules">
+<b></b><b class="flex"><i class="dot level2"></i>橘燈</b><b class="flex"><i class="dot level3"></i>紅燈</b>
+<b>內建 SSD</b><span id="warningRate"></span><span id="alarmRate"></span>
+<b>單一程式</b><span>5 MB/s · 5 分鐘</span><span>10 MB/s · 5 分鐘</span>
+<b>記憶體壓力</b><span>偏高 30 秒</span><span>危急 30 秒</span>
+<b>持續換出</b><span id="swapRef"></span><span id="swapInRef"></span>
+</div>
+<details class="cadence"><summary>亮燈條件</summary>
+<small>短暫尖峰不變色。寫入量需持續偏高，且最近仍有大量寫入。</small>
+<small>單一程式的規則只在內建 SSD 同時持續寫入，且其他磁碟寫入量不超過內建的 10% 時生效。</small>
+<small>負載回落後，橘燈至少觀察 30 秒、紅燈至少觀察 60 秒再降級。事件保留在警報紀錄。</small></details>
+<div class="line gapTop"><h2>用量紀錄與硬體警報</h2><small>填 0 停用該項</small></div>
+<small>每小時和每日用量只記錄，不改變燈號。</small><div id="limits" class="fields"></div>
 <div class="block"><div class="line"><h2>大檔監看</h2><div class="flex"><button type="button" id="unwatch">停止監看</button><button type="button" id="folder">選擇資料夾…</button></div></div><p class="wide" id="folderName"></p><div id="fileLimits" class="fields"></div>
 <small>只查看所選資料夾及子資料夾內的大小變化。達到門檻時，會儲存路徑、大小與時間。短暫存在的檔案可能漏記。</small></div>
 <div class="block"><div class="line"><h2>本機資料</h2><button type="button" id="clear" class="danger">清除紀錄…</button></div>

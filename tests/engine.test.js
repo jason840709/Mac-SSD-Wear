@@ -397,3 +397,16 @@ test('units and fixed labels have English equivalents in the shipped dashboard',
  }
 });
 
+test('TBW uses verified model and capacity, then manual, SMART, comparable drives or capacity',()=>{
+ const estimate=(name,capacity,used,written,manual)=>{const d={name,capacity,health:{used,written}};return evidence.endurance(d,evidence.match(d,{}),evidence.forecast(d,[]),manual)};
+ const apple='APPLE SSD AP0512Z';
+ assert.equal(estimate('Samsung SSD 980 PRO 1TB',1e12,4,60e12,500).tb,600);
+ assert.equal(estimate('Samsung SSD 980 PRO 1TB',500e9,4,60e12,500).kind,'manual');
+ assert.deepEqual(estimate(apple,500e9,2,72e12),{kind:'smart',tb:3600});
+ assert.equal(estimate(apple,500e9,0,0).tb,2800);
+ assert.equal(estimate(apple,500e9,1,9e12).kind,'peers');
+ assert.equal(estimate('APPLE SSD AP0256Z',250e9,0,0).tb,750);
+ assert.equal(estimate(apple,500e9,2,72e12,700).tb,700);
+ assert.equal(estimate('Other',500e9,0,0),null);
+ assert.equal(estimate(apple,500e9,100,72e12),null);
+});

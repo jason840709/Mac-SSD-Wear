@@ -133,7 +133,7 @@ function gaugeCard(d,type){
  const tip=mem?tr('外圈顯示 RAM 用量，內圈顯示交換檔用量。')+' '+allocationLabel(m):tr('啟動資料卷已用量，和整顆 SSD 的容量不同');
  const info=el('div',null,'dialLegend');b.title=tip;
  if(mem){
-  info.append(ringLabel('RAM',ramPair(n,total),'var(--teal)'),ringLabel(tr('交換檔'),ramSize(m.used),'var(--purple)'),el('small',allocationLabel(m)),el('small',pressure(m)));
+  info.append(ringLabel('RAM',ramPair(n,total),'var(--teal)'),ringLabel(tr('內圈 · 交換檔'),ramSize(m.used),'var(--purple)'),el('small',allocationLabel(m)),el('small',pressure(m)));
  }else{
   const amount=share!=null?properSize(n).replace(/ GB$/,'')+' / '+properSize(total):'—';
   info.append(el('h3',tr('SSD · 啟動磁碟')),el('span',share==null?tr('用量不明'):n<1e12&&total>=1e12?properSize(n)+' / '+properSize(total):amount),el('small',share!=null?tr('可用 ')+properSize(total-n):''));
@@ -161,8 +161,8 @@ function smartStatus(a){
 function totalCard(x,key,label){
  const has=x?.ms>0;
  let hint=tr('等待取樣');
- if(has)hint=x.complete?(key==='hour'?interval(x.start,x.stop):time(x.start)+' – '+time(x.stop)):(x.origin==='boot'&&x.observed<x.ms?tr('自開機起 '):tr('僅涵蓋 '))+precise(x.ms);
- const tip=has?(x.origin==='boot'?tr('含本次開機的系統計數'):x.origin==='counters'?tr('同次開機的兩次系統讀數相減'):tr('只計有取樣的時段'))+' · '+interval(x.start,x.stop):tr('沒有較早的讀數，無法計算這段時間的寫入量。');
+ if(has)hint=x.complete?(key==='hour'?interval(x.start,x.stop):time(x.start)+' – '+time(x.stop)):tr('實測 ')+precise(x.ms);
+ const tip=has?tr('只計有取樣的時段')+' · '+interval(x.start,x.stop):tr('沒有較早的讀數，無法計算這段時間的寫入量。');
  return headline(key==='one'?'clock':'calendar',label,size(has?x.b:null),hint,()=>go('live',null,null,null,null,key),tip);
 }
 function renderHomeStats(){
@@ -171,6 +171,7 @@ function renderHomeStats(){
  const boot=headline('boot',tr('開機後'),size(bootAmount(d)),age?tr('已開機 ')+age:tr('沒有開機時間'),()=>go('health'),sys.boot?fullTime(sys.boot)+tr(' 開機'):tr('從開機到最後取樣，時間包含睡眠'));
  const all=headline('life',tr('SSD 累計'),size(a?.written),a?.hours!=null?tr('通電 ')+a.hours.toLocaleString('en-US')+tr(' 小時'):dr?driveDate(dr,sys):tr('各磁碟分開顯示'),()=>go('health'),tr('裝置回報的累計寫入，通電時數不等於持有時間'));
  mount($('stats'),totalCard(d.lastHour,'one',tr('近 1 小時')),totalCard(d.lastDay,'hour',tr('近 24 小時')),boot,all);
+ 
  paintGauges();
  const device=$('diskSummary'),summary=el('div',null,'diskName');
  const symbolDisk=el('div',null,'deviceMark');symbolDisk.append(symbol('drive'));summary.append(symbolDisk);
@@ -181,39 +182,50 @@ function renderHomeStats(){
  const flag=el('span',null,a?'driveFlag':'driveFlag muted');
  flag.append(symbol(!a?'info':a.warning?'bell':'check'),smartStatus(a));
  if(a?.warning)flag.classList.add('caution');
- const note=el('small',!dr?tr('各磁碟分開顯示'):a?.errors?tr('媒體錯誤 ')+a.errors+tr(' 次'):dr.years!=null?tr('預估達到 100% 耗損還需 ')+yearsText(dr.years):dr.profile?.date?driveDate(dr,sys):tr('查看耗損與壽命估算 ›'));
+ const note=el('small',!dr?tr('各磁碟分開顯示'):a?.errors?tr('媒體錯誤 ')+a.errors+tr(' 次'):dr.tbw?tbwLabel(dr.tbw)+' · '+tbwValue(dr.tbw)+(['rated','manual'].includes(dr.tbw.kind)?'':' · '+tr('非官方估算')):tr('查看耗損與壽命估算 ›'));
  mount(device,summary,vitals,flag,note);device.onclick=()=>go('health');
 }
 let writerMode=null;
 function writers(){
  const d=data,week=writerMode==='week',snap=d.last;
- const rows=week?d.hist.apps:snap?.apps||[],total=week?d.hist.total:rows.reduce((v,x)=>v+x[1],0);
- group('writerMode',[['now',tr('最近一次')],['week',tr('近 7 天')]],week?'week':'now',v=>{writerMode=v;writers()});
+ const rows=week?d.appWeek.apps:snap?.apps||[],total=week?d.appWeek.total:rows.reduce((v,x)=>v+x[1],0);
+ const gap=$('driveGap');
+ const paired=week?d.appWeek:snap;
+ const ok=paired&&paired.ext!=null&&paired.b!=null&&paired.ms&&paired.ms===paired.procMs&&paired.ms===paired.ems;
+ gap.hidden=!ok;
+ if(ok){
+   const diff=paired.b+paired.ext-total;
+   putText(gap,tr('全部磁碟 − 程式')+' '+(diff<0?'−':'')+size(Math.abs(diff)));
+ }
  const parts=rows.slice(0,3).map(([k,n],i)=>[ratio(n,total),palette[i]]);
  const shown=rows.slice(0,3).reduce((n,x)=>n+x[1],0);
  if(total>shown)parts.push([ratio(total-shown,total),palette[4]]);
- const click=k=>week?go('power',k,null,null,null,'seven'):go('live',k,snap);
+ const percentages=parts.map(([v])=>100*(v||0)),rounded=percentages.map(Math.floor);
+ const extra=100-rounded.reduce((s,n)=>s+n,0);
+ percentages.map((v,i)=>[i,v-rounded[i]]).sort((a,b)=>b[1]-a[1]).slice(0,extra).forEach(([i])=>rounded[i]++);
+ const click=k=>week?go('live',k,null,null,null,'seven'):go('live',k,snap);
  const now=el('div',null,'writerLegend');
  for(const [i,[k,v]] of rows.slice(0,3).entries()){
     const b=el('button',null,'writer');b._key=k;const dot=el('i',null,'keyDot');dot.style.background=palette[i];
-    b.append(dot,badge(k),el('span',bio(k).title,'crop grow'),el('b',size(v)),el('span',pct(ratio(v,total)),'part'));
+    b.append(dot,badge(k),el('span',bio(k).title,'crop grow'),el('b',size(v)),el('span',rounded[i]+'%','part'));
     b.onclick=()=>click(k);now.append(b);
  }
- if(total>shown){const other=link(tr('其他 ')+pct(ratio(total-shown,total))+' ›',()=>click(null));other.classList.add('other');now.append(other)}
- const label=week?tr('可辨認的程序寫入占比，含所有磁碟，系統核心另列'):tr('最近一次可辨認的程式寫入量涵蓋所有磁碟，可能漏掉已結束的程序。');
+ if(total>shown){const other=link(tr('其他 ')+rounded.at(-1)+'%'+' ›',()=>click(null));other.classList.add('other');now.append(other)}
+ const label=week?tr('程式排行 · 所有磁碟 '):tr('最近一次可辨認的程式寫入量涵蓋所有磁碟，可能漏掉已結束的程序。');
  if(rows.length&&total>0)mount($('writers'),ring(parts,size(total),tr('可辨認寫入'),label),now);
- else mount($('writers'),el('div',week?d.importing?tr('正在讀取系統紀錄…'):tr('尚無系統紀錄'):snap?tr('這次沒有可辨認的寫入'):tr('等待下一次取樣'),'empty'));
- putText($('writerSpan'),week?tr('macOS 紀錄 · 不含核心 ')+size(d.hist.kernel):snap?tr('本 App 取樣 · ')+time(snap.t,true)+' – '+time(snap.end,true):tr('所有磁碟'));
+ else mount($('writers'),el('div',week?tr('沒有取樣'):snap?tr('這次沒有可辨認的寫入'):tr('等待下一次取樣'),'empty'));
+ putText($('writerSpan'),week?(d.appWeek.first?interval(d.appWeek.first,d.appWeek.last)+' · '+precise(d.appWeek.ms):tr('沒有取樣')):snap?tr('本 App 取樣 · ')+time(snap.t,true)+' – '+time(snap.end,true):tr('所有磁碟'));
  $('toHistory').hidden=!week;$('toNow').hidden=week;$('toNow').disabled=!snap;
  $('writerSpan').title=label;
 }
 function home(){
  const d=data,last=d.last;renderHomeStats();
- if(!overviewMode)overviewMode=d.diskDays.filter(r=>r.ms).length>1?'seven':'live';
+ if(!overviewMode)overviewMode=d.appWeek?.ms&&!d.last?'seven':'live';
  const weekly=overviewMode==='seven';
  group('overviewMode',[['live',tr('即時')],['seven',tr('近 7 天')]],overviewMode,k=>{
    if(overviewMode===k)return;overviewMode=k;home();enter($('recentPlot'),'X',k==='seven'?5:-5);
  });
+ putText($('writerMode'),weekly?tr('近 7 天'):tr('最近一次'));
  putText($('mainPlotTitle'),weekly?tr('內建 SSD · 每日寫入'):tr('內建 SSD · 寫入速率'));
  const recent=d.recent.slice(-72).map(r=>({...r,b:r.b*1000/r.ms,available:true}));
  const desc=last?tr('最近 ')+precise(last.ms)+tr(' 寫入 ')+size(last.b):d.enabled?tr('正在取樣…'):tr('監測已暫停');
@@ -223,7 +235,7 @@ function home(){
     b.append(symbol('life'),left);mount($('recentPlot'),b);putText($('recentRead'),desc);
  }else if(weekly)plot('recentPlot',d.diskDays,'recentRead',(r,i,tick)=>date(r.t),r=>go('live',null,null,r.t),tr('斜線為部分監測，空白為未監測'),tr('沒有監測紀錄'));
  else plot('recentPlot',recent,'recentRead',(r,i,tick)=>tick?time(r.t,true):time(r.t,true)+' – '+time(r.end,true),r=>post('snapshot',{at:r.t}),desc,desc,n=>size(n)+'/s');
- if(!writerMode&&d.hist.apps.length)writerMode='week';
+ writerMode=weekly?'week':'now';
  writers();
 }
 
@@ -260,7 +272,7 @@ function positionPoint(){
  if(!target?.isConnected||target.disabled||!target.getClientRects().length)return hidePoint();
  target.classList.add('pointActive');
  const tip=$('pointInfo'),dot=target.querySelector('i')||target;
- const rect=dot.getBoundingClientRect(),bar=target.closest('.byDay');
+ const rect=dot.getBoundingClientRect(),bar=target.closest('.byDay,.miniGraph');
  const x=rect.left+rect.width/2,y=bar?rect.top:rect.top+rect.height/2;
  if(y<0||y>innerHeight)return hidePoint();
  const [datePart,amount,coverage]=target.getAttribute('aria-label').split('　');
@@ -307,7 +319,7 @@ function plot(id,series,readout,label,click,base,empty,unit=size){
   const n=el('small',cap||!i?ticks(cap*i/4):'');n.style.bottom=i*25+'%';axis.append(n);
  }
  const n=series.length,end=series.at(-1)?.end||0,start=series[0]?.end||0;
- const days=id==='recentPlot'&&overviewMode==='seven';
+ const days=id==='historyPlot'||id==='recentPlot'&&overviewMode==='seven'||id==='swapPlot'&&!instant;
  if(days)grid.classList.add('byDay');
  const rows=series.map((r,i)=>({...r,x:n===1?.5:instant&&end>start?(r.end-start)/(end-start):i/(n-1),known:r.available!==false&&r.b!=null}));
  if(!days)grid.append(curve(rows,cap,id));
@@ -317,7 +329,7 @@ function plot(id,series,readout,label,click,base,empty,unit=size){
  const single=n===1;
  rows.forEach((r,i)=>{
    const hit=el('button',null,'probe'),dot=el('i');
-   const partial=r.ms&&(r.ms+1500<r.end-r.t||days&&i===n-1);
+   const partial=r.ms&&(r.ms+1500<r.end-r.t||days&&i===n-1&&id==='recentPlot');
    
    const left=days?i/n:i?(r.x+rows[i-1].x)/2:0,right=days?(i+1)/n:i<n-1?(r.x+rows[i+1].x)/2:1;
    hit.style.left=(100*left)+'%';hit.style.width=(100*(right-left))+'%';
@@ -328,13 +340,13 @@ function plot(id,series,readout,label,click,base,empty,unit=size){
      if(days)dot.style.height=(cap&&r.b?Math.max(.7,100*r.b/cap):0)+'%';
      else dot.style.bottom=(cap?100*r.b/cap:0)+'%';
      hit.classList.toggle('incomplete',!!partial);
-     hit.classList.toggle('dense',n>17&&r.b!==mx&&i!==n-1);
+     hit.classList.toggle('dense',n>17&&(!mx||r.b!==mx)&&i!==n-1);
      hit.append(dot);
-   }else{hit.classList.add('missing');if(id!=='historyPlot')hit.disabled=true}
-   if(days||(i%stride===0&&r.x-lastLabel>=(instant?.31:.105)&&r.x<=(instant?.68:.86))||i===n-1){
-     const text=instant?time(r.end,true):id==='historyPlot'&&(scale==='one'||scale==='hour'||scale==='date')?time(r.t):id==='historyPlot'&&scale==='month'?monthName(new Date(r.t)):id==='swapPlot'&&swapMode==='hour'?time(r.t):date(r.t);
+   }else{hit.classList.add('missing');hit.disabled=true}
+   if(days&&(n<=7||i%stride===0&&i<n-2)||!days&&(i%stride===0&&r.x-lastLabel>=(instant?.31:.105)&&r.x<=(instant?.68:.86))||i===n-1){
+     const text=instant?time(r.end,true):id==='historyPlot'&&(scale==='one'||scale==='hour'||scale==='date')?time(r.first&&r.first>r.t&&r.first<r.end?r.first:r.t):id==='historyPlot'&&scale==='month'?monthName(new Date(r.t)):id==='swapPlot'&&swapMode==='hour'?time(r.t):date(r.t);
      const tick=el('small',text);
-     tick.className=days||single?'center':i===0?'edgeL':i===n-1?'edgeR':'center';
+     tick.className=days&&n<=7||single?'center':i===0?'edgeL':i===n-1?'edgeR':'center';
      hit.append(tick);lastLabel=r.x;
    }
    hit.setAttribute('aria-label',desc);
@@ -349,20 +361,25 @@ function plot(id,series,readout,label,click,base,empty,unit=size){
 }
 function seriesFor(box,r,k){
  if(!r.bars||r.at!=null)return;
- const rows=r.bars.map((v,i)=>({...v,x:r.bars.length===1?.5:i/(r.bars.length-1),known:v.available,b:v.sources?.[k]||0}));
+ const rows=r.bars.map(v=>({...v,known:page==='power'?v.available:!!v.procMs,b:v.sources?.[k]||0}));
+ while(rows.length>1&&!rows[0].known)rows.shift();
+ while(rows.length>1&&!rows.at(-1).known)rows.pop();
+ rows.forEach((v,i)=>v.x=(i+.5)/rows.length);
  const peak=Math.max(...rows.map(v=>v.b));
  if(!(peak>0))return;
  const plot=el('div',null,'miniGraph'),legend=el('small',null,'line'),ticks=el('small',null,'line miniTicks');
- plot.append(curve(rows,peak,'local',true));
+
  const describe=v=>formatBin(v,0,false)+'　'+size(v.b);
  const biggest=rows.find(v=>v.b===peak);
- const intro=tr('最高 ')+size(peak)+'　'+formatBin(biggest,0,false);legend.textContent=intro;
+ const intro=tr('最高 ')+size(peak)+'　'+formatBin({...biggest,t:biggest.first??biggest.t,end:biggest.last??biggest.end},0,false);legend.textContent=intro;
  const fmt=t=>scale==='month'?monthName(new Date(t)):scale==='one'||scale==='date'?time(t):scale==='hour'?stamp(t):date(t);
  ticks.append(el('span',fmt(rows[0].t)),el('span',fmt(rows.at(-1).t)));
  for(const v of rows){
    const hit=el('button',null,'miniHit');
    if(v.b)hit.dataset.xy=[v.x,v.b/peak].join(',');
-   hit.style.left=(v.x*100)+'%';hit.style.bottom=(100*v.b/peak)+'%';
+   hit.style.left=(100*(rows.indexOf(v)+.5)/rows.length)+'%';hit.style.bottom='0';hit.style.transform='translateX(-50%)';
+   hit.style.width=Math.min(22,65/rows.length*2)+'%';hit.style.maxWidth='18px';hit.style.height=(v.b?Math.max(4,100*v.b/peak):0)+'%';
+   hit.style.background='currentColor';hit.style.borderRadius='3px';hit.style.opacity=v===biggest?'1':'.56';
    hit.setAttribute('aria-label',v.b?describe(v):tr('沒有寫入紀錄'));hit.disabled=!v.b;
    hit.setAttribute('aria-pressed',v.t===at);hit.classList.toggle('peak',v===biggest);
    bindPoint(hit);
@@ -378,12 +395,11 @@ function list(root,rows,click,empty,limit=Infinity,share=false,lead=null,format=
    const order=new Map(root._order.map((k,i)=>[k,i]));shown.sort(([a],[b])=>order.get(a)-order.get(b));
  }
  root._order=shown.map(([k])=>k);
- const sum=root.id==='ranking'?chosen.known:0;
+ 
  shown.forEach(([k,v])=>{
    const meta=bio(k),b=el(click?'button':'div',null,'row entry');
    b._key=k;const name=el('span',meta.title,'crop grow');name.title=k;
    b.append(badge(k),name,el('b',format(v)));
-   if(sum>0&&share){const p=el('span',pct(ratio(v,sum)),'part');p.title=tr('占可辨認的程序寫入量（含所有磁碟）');b.append(p)}
    if(click){b.onclick=e=>click(k,e.currentTarget);if(k===selection)b.classList.add('current')}
    cells.push(b);
  });
@@ -392,16 +408,16 @@ function list(root,rows,click,empty,limit=Infinity,share=false,lead=null,format=
 function memoryStats(){
  const d=data,m=d.lamp,v=d.mem;
  const cap=el('div',null,'ramSpec');
- cap.append(ringLabel('RAM',ramPair(v.inUse,v.physical),'var(--teal)'),ringLabel(tr('交換檔已用'),ramSize(v.used),'var(--purple)'),el('small',allocationLabel(v)));
- const health=el('small',pressure(v),v.pressure===1?'healthy':v.pressure?'caution':'');cap.append(health);
+ cap.append(ringLabel('RAM',ramPair(v.inUse,v.physical),'var(--teal)'),ringLabel(tr('內圈 · 交換檔'),ramSize(v.used),'var(--purple)'),el('small',allocationLabel(v)));
+ const health=el('small',pressure(v),v.pressure===1?'healthy':v.pressure?'caution':'');health.replaceChildren(el('i',null,'dot level'+m.level),el('span',m.text));health.className='lamp';cap.append(health);
  const amount=el('div',null,'swapNow'),state=el('span',null,'lamp');
- state.append(el('i',null,'dot level'+m.level),el('span',tr('最近 ')+Math.max(1,Math.round((m.step||0)/1000)||m.every)+tr(' 秒內換出')));
- amount.append(state,val(m.level?swap(m.added):'—'),el('small',m.text));
+ state.append(el('span',tr('最近 ')+Math.max(1,Math.round((m.step||0)/1000)||m.every)+tr(' 秒內換出')));
+ amount.append(state,val(m.step?swap(m.added):'—'),el('small',pressure(v)));
  const minute=el('div',null,'swapNow');
- const shortcut=link(tr('紅燈門檻 ')+m.red+' MB ›',()=>editField('red'));shortcut.id='redLimit';
- minute.append(el('span',m.level?tr('近 ')+m.seconds+tr(' 秒內換出合計'):tr('最近一分鐘')),val(m.level?swap(m.bytes):'—'),shortcut);
- mount($('memSummary'),memoryRing(v),cap,amount,minute);
- const fields=[[tr('應用程式'),v.anon],[tr('系統核心記憶體'),v.wired],[tr('已壓縮'),v.compressed]];
+ const shortcut=link(tr('燈號設定 ›'),()=>editField('writeRate'));shortcut.id='redLimit';
+ minute.append(el('span',m.step?tr('近 ')+m.seconds+tr(' 秒內換出合計'):tr('最近一分鐘')),val(m.step?swap(m.bytes):'—'),shortcut);
+ mount($('memSummary'),memoryRing(v),cap,minute,amount);
+ const fields=[[tr('App 記憶體'),v.anon],[tr('系統核心記憶體'),v.wired],[tr('已壓縮'),v.compressed]];
  mount($('ramParts'),...fields.map(([k,n])=>el('span',k+' '+ramSize(n))));
 }
 function sourceButton(text,key){
@@ -411,37 +427,44 @@ function approxTB(n){
  const tb=n/1e12,step=Math.max(1,10**(Math.floor(Math.log10(tb))-1));
  return (Math.round(tb/step)*step).toLocaleString(english?'en-US':'zh-TW')+' TB';
 }
+function tbwLabel(t){
+ return t.kind==='rated'?tr('額定 TBW'):t.kind==='manual'?tr('可寫入總量（TBW）'):tr('預估 TBW');
+}
+function tbwValue(t){
+ return ['rated','manual'].includes(t.kind)?t.tb.toLocaleString(english?'en-US':'zh-TW')+' TB':tr('約 ')+approxTB(t.tb*1e12);
+}
 function healthProjection(dr){
- const a=dr.health,{change}=dr.estimates||{},points=dr.points||[];
+ const a=dr.health,t=dr.tbw;
  const box=el('div',null,'grow lifeNote');
- const title=!a?tr('無法讀取耗損資料'):a.used>=100?tr('已達裝置估計的耐用度'):dr.years!=null?tr('預估達到 100% 耗損還需 ')+yearsText(dr.years):tr('資料不足，暫時無法估算剩餘年限');
- box.append(el('h2',title));
- if(!a)box.append(el('p',tr('這顆 SSD 沒有提供 SMART 耗損讀數。')));
- else if(a.used>=100)box.append(el('p',tr('請確認重要資料已備份，並檢查 SSD 狀況。')));
- else if(!dr.stable)box.append(el('p',tr('讀不到固定的裝置識別資訊，無法串起歷次讀數。')));
- else if(points.length){
-   const first=points[0],last=points.at(-1);
-   const span=english?'Tracking since '+localDate(first.t):'從 '+localDate(first.t)+' 開始記錄';
-   box.append(el('p',span+' · '+(change>0?tr('耗損 ')+first.used+'% → '+last.used+'%':tr('耗損維持 ')+last.used+'%')));
-   if(dr.years!=null)box.append(el('small',tr('依這顆 SSD 的耗損趨勢推算到 100% 所需的時間。實際故障時間無法預測。')));
+ if(t){
+   const label=el('div',null,'tbwTitle');
+   const origin=t.kind==='rated'?tr('原廠規格'):t.kind==='manual'?tr('自行填寫'):tr('非官方估算');
+   label.append(el('h2',t.kind==='manual'?tbwLabel(t):tbwLabel(t)+' · '+tr('可寫入總量')),el('span',origin,'tbwOrigin'));
+   box.append(label,el('strong',tbwValue(t),'tbwValue'));
+   if(t.kind==='rated')box.append(sourceButton(tr('原廠保固規格'),t.source));
+   else if(t.kind!=='manual')box.append(el('small',({smart:size(a.written)+' ÷ '+a.used+'% · '+tr('依本機耗損粗估'),peers:tr('同型號 SSD'),capacity:tr('依容量粗估')})[t.kind]));
+ }else if(!a)box.append(el('h2',tr('無法讀取耗損資料')));
+ else if(a.used<100)box.append(el('h2',tr('累計寫入')),el('strong',size(a.written),'tbwValue'));
+ if(a?.used>=100)box.append(el('p',tr('已達裝置估計的耐用度')),el('small',tr('請確認重要資料已備份，並檢查 SSD 狀況。')));
+ else if(dr.years!=null)box.append(el('p',tr('預估達到 100% 耗損還需 ')+yearsText(dr.years)));
+ else if(t?.kind==='smart'&&a?.hours>0&&a.used>=2&&a.used<100){
+   const years=a.hours*(100-a.used)/a.used/8766;
+   box.append(el('small',tr('全天開機估算，約 ')+yearsText(years)+tr(' 達 100% 耗損')));
  }
- if(a)box.append(el('small',tr('耗損百分比來自 SSD 控制器的 SMART 讀數。')));
  return box;
 }
 function evidencePanel(dr){
  const h=dr.hardware||{},a=dr.health,e=dr.estimates||{},s=e.scenario;
  const more=el('details',null,'healthMethod');more._key='estimate-'+dr.id;
- more.append(el('summary',tr('估算方法與實測資料')));
- if(dr.stable&&a&&a.used<100){
-   more.append(el('h3',tr('耗損達 100% 的時間估算')));
-   more.append(el('p',tr('先追蹤同一顆 SSD 至少 30 天。在這段期間，至少要有 10 個不同日期的讀數，且耗損要增加 2 個百分點，例如從 2% 到 4%。')));
-   const first=dr.points[0],last=dr.points.at(-1);
-   if(first&&last)more.append(el('small',localDate(first.t)+' – '+localDate(last.t)+' · '+e.days+tr(' 個日期有讀數 · 耗損增加 ')+e.change+tr(' 個百分點')));
- }
- if(s){
+ const t=dr.tbw;
+ more.append(el('summary',tr('TBW 來源與估算方法')));
+ if(t?.kind==='peers')more.append(el('p',tr('以同型號、同容量 SSD 的公開讀數，分別換算到 100% 耗損，再取中位數。')));
+ if(t?.kind==='capacity')more.append(el('p',tr('以磁碟容量的 3,000 倍粗估，耗損達 2% 且讀數齊全時，改用本機讀數估算。')),sourceButton(tr('容量估算來源'),t.source));
+ if(s&&t?.kind==='smart'){
    more.append(el('h3',tr('依目前耗損比例試算'),'gapTop'));
    const ratio=english?'If wear stays proportional to writes, '+size(a.written)+' at '+a.used+'% gives about '+approxTB(s.total)+' at 100%.':'假設每增加 1% 耗損都要寫入相同的資料量，累計寫入 '+size(a.written)+'、耗損 '+a.used+'%，換算到 100% 約為 '+approxTB(s.total)+'。';
    const step=english?'At '+(a.used+1)+'% for the same writes, the estimate would be '+approxTB(s.higher)+'.':'同樣的寫入量，如果耗損讀數多一格、顯示 '+(a.used+1)+'%，結果就會變成約 '+approxTB(s.higher)+'。';
+   if(a.hours>0&&dr.years==null)more.append(el('small',tr('依累計通電時數等比例推算，假設每天通電 24 小時。')));
    more.append(el('p',ratio),el('p',step),el('small',tr('讀數只顯示整數，耗損速度也會變。試算值不能當作原廠額定值或故障上限。')));
  }
  if(h.matches?.length){
@@ -453,6 +476,12 @@ function evidencePanel(dr){
               el('b',tr('寫入 ')+item.tb+' TB · '+tr('耗損 ')+item.percent+'%'),sourceButton(item.label,item.source));more.append(r);
    }
    more.append(el('small',tr('這些是個別裝置當時的讀數。即使型號相同，快閃記憶體廠牌和使用方式也可能不同。這些資料只供比較。')));
+ }
+ if(dr.stable&&a&&a.used<100){
+   more.append(el('h3',tr('耗損達 100% 的時間估算')));
+   more.append(el('p',tr('先追蹤同一顆 SSD 至少 30 天。在這段期間，至少要有 10 個不同日期的讀數，且耗損要增加 2 個百分點，例如從 2% 到 4%。')));
+   const first=dr.points[0],last=dr.points.at(-1);
+   if(first&&last)more.append(el('small',localDate(first.t)+' – '+localDate(last.t)+' · '+e.days+tr(' 個日期有讀數 · 耗損增加 ')+e.change+tr(' 個百分點')));
  }
  const refs=el('div',null,'flex wrap gapTop');
  refs.append(sourceButton(tr('NVMe SMART 欄位'), 'nvme'),sourceButton(tr('NAND 耐用度'), 'endurance'),sourceButton(tr('Apple SSD 與 TBW'),'evidence'));
@@ -485,18 +514,8 @@ function driveDetails(dr,d){
  const circle=singleRing(a?.used!=null?a.used/100:null,a?.used>=90?'var(--amber)':'var(--purple)',tr('耗損'),tr('裝置估計的耐用度消耗，可能超過 100%'));
  const points=dr.points||[];
  health.append(circle,healthProjection(dr));block.append(health);
- const trial=dr.estimates?.scenario;
- if(trial){
-   const summary=el('div',null,'line wrap scenario');
-   summary.append(el('h3',tr('耗損達 100% 時的累計寫入量')),el('strong',tr('依目前比例試算，約 ')+approxTB(trial.total)));
-   block.append(summary,el('small',tr('這是按目前讀數等比例試算的結果。耗損 100% 不代表當天會故障。')));
- }
- const target=el('div',null,'limitRow'),tbw=pr?.tbw||0;
- const left=el('div',null,'grow');
- const apple=/^APPLE SSD /i.test(dr.name);
- left.append(el('h3',tr('原廠額定總寫入量（TBW）')));
- target.append(left,el('strong',tbw?tbw+' TB · '+tr('自行輸入'):apple?tr('未查到 Apple 公開數值'):tr('尚未輸入原廠規格')));
- block.append(target,evidencePanel(dr));
+ const tbw=dr.tbw?.kind==='rated'?dr.tbw.tb:pr?.tbw||0;
+ block.append(evidencePanel(dr));
  if(tbw&&a?.written!=null){
    const remaining=tbw*1e12-a.written,frac=a.written/(tbw*1e12);
    const text=remaining<=0?tr('已達額定值，請查閱保固條款。'):dr.perDay?tr('依最近 ')+Math.round((points.at(-1).t-points[0].t)/86400000)+tr(' 天日均 ')+size(dr.perDay)+tr(' 推估，約 ')+(remaining/dr.perDay/365.2425).toFixed(1)+tr(' 年達額定值。'):tr('累積滿 7 天的裝置寫入紀錄後估算。');
@@ -508,7 +527,7 @@ function driveDetails(dr,d){
   const fields=el('div',null,'editDrive'),dateInput=el('input'),limit=el('input');
   dateInput.type='date';dateInput.min='1980-01-01';dateInput.max=iso(d.t);
   dateInput.defaultValue=pr.date||'';dateInput.className='dateData';
-  limit.type='number';limit.min=0;limit.max=100000;limit.step='any';limit.placeholder='TB';limit.defaultValue=tbw||'';
+  limit.type='number';limit.min=0;limit.max=100000;limit.step='any';limit.placeholder='TB';limit.defaultValue=pr?.tbw||'';
   const dateField=el('label',pr.date?tr('啟用日'):tr('啟用日（選填）')),limitField=el('label',tr('額定寫入量（TB）'));
   dateField.append(dateInput);limitField.append(limit);
   const ok=el('button',tr('儲存'),'primary');ok.onclick=e=>{
@@ -516,6 +535,7 @@ function driveDetails(dr,d){
      if(!dt.reportValidity()||!n.reportValidity())return;
      post('profile',{id:dr.id,date:dt.value,tbw:n.value?n.valueAsNumber:0});
   };
+  if(dr.tbw?.kind==='rated')limitField.hidden=true;
   fields.append(dateField,limitField,ok);
   more.append(fields,el('small',tr('不確定時請留空。資料卷建立日可能和 SSD 的啟用日不同。')));block.append(more);
  }
@@ -531,7 +551,7 @@ function health(){
  const nodes=d.drives.map(dr=>driveDetails(dr,d));
  if(!nodes.length)nodes.push(el('p',d.enabled?tr('目前讀不到內建磁碟資訊。'):tr('繼續監測後會重新讀取磁碟資訊。')));
  const summary=el('div',null,'volumeStatus');
- const text=el('div',null,'grow');text.append(el('h2',tr('近 14 天日均寫入')),val(d.daily==null?'—':size(d.daily)),el('small',d.daily==null?tr('截至昨天，取樣涵蓋全天 95% 以上的有 ')+d.completeDays+tr(' 天。累積 3 天後顯示平均值。'):tr('合計內建磁碟，採計 ')+d.completeDays+tr(' 天。')));
+ const text=el('div',null,'grow');text.append(el('h2',d.daily==null?tr('近 7 天實測寫入'):tr('近 14 天日均寫入')),val(d.daily==null?size(d.appWeek.ms?d.appWeek.b:null):size(d.daily)),el('small',d.daily==null?tr('實測 ')+precise(d.appWeek.ms):tr('合計內建磁碟，採計 ')+d.completeDays+tr(' 天。')));
  if(d.daysInAverage?.length){
     const details=el('details',null,'healthMethod');
     details.append(el('summary',tr('採計日期')),el('small',d.daysInAverage.map(localDate).join(english?', ':'、')),el('small',tr('只計入昨天以前、取樣涵蓋整天至少 95% 的日期。')));text.append(details);

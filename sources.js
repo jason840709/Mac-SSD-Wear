@@ -22,6 +22,7 @@ identify('com.apple.backup.launcher|com.apple.backupd|backupd',tr('時光機備�
 identify('mds|mds_stores|mdworker|mdworker_shared|com.apple.Spotlight|corespotlightd|com.apple.corespotlightd|Spotlight',tr('Spotlight 搜尋索引'),'macOS',tr('建立檔案和 App 內容的搜尋索引。'),tr('大量新增檔案、接上磁碟或更新系統後，索引活動可能增加。'));
 identify('com.apple.mobile.softwareupdated|softwareupdated|com.apple.softwareupdated',tr('系統軟體更新'),'macOS',tr('下載、解壓縮或準備安裝系統更新。'),tr('可到「系統設定」查看軟體更新。'));
 identify('com.apple.mobileassetd|mobileassetd',tr('系統資源下載'),'macOS',tr('管理語音、字典及其他系統資源。'),tr('系統更新和安裝新功能時都可能寫入。'));
+identify('siriknowledged|com.apple.siriknowledged',english?'Siri Knowledge':'Siri 知識服務','macOS',english?'Siri uses this service for vocabulary and context.':'Siri 透過這項服務處理詞彙與對話情境。','');
 identify('com.apple.siriactionsd|siriactionsd',tr('Siri 與捷徑'),'macOS',tr('管理 Siri 和捷徑可使用的動作。'),tr('背景整理也會寫入，無法判定執行了哪個捷徑。'));
 identify('com.apple.knowledge-agent|knowledge-agent|duetexpertd|com.apple.duetexpertd|BiomeAgent',tr('系統活動與建議'),'macOS',tr('整理裝置活動，供系統提供建議。'),tr('這裡只看程序寫入，不讀取活動內容。'));
 identify('com.apple.nsurlsessiond|com.apple.nsurlsessiond_privileged|nsurlsessiond',tr('背景傳輸'),'macOS',tr('替 App 或系統服務下載及上傳資料。'),tr('多個 App 共用這項服務，無法只靠程序名稱找出是哪一個。'));

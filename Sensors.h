@@ -146,7 +146,7 @@ static NSDictionary *memorySummary(void){
     struct xsw_usage swap={0}; size_t len=sizeof(swap);
     NSMutableDictionary *m=[NSMutableDictionary new];
     if(status==KERN_SUCCESS){
-        m[@"out"]=@(stats.swapouts);
+        m[@"out"]=@(stats.swapouts);m[@"input"]=@(stats.swapins);
         // Estimate active physical use, excluding file cache and purgeable anonymous pages.
         uint64_t page=vm_page_size;
         uint64_t anon=stats.internal_page_count>stats.purgeable_count?
@@ -207,7 +207,7 @@ static NSString *bundleName(NSString *path){
     if(r.location!=NSNotFound)return [path substringToIndex:r.location].lastPathComponent;
     return @"";
 }
-static NSDictionary *processes(BOOL inspect, long long since){
+static NSDictionary *processes(BOOL inspect, long long since,NSMutableDictionary *visibility){
     // Recheck names on every new write, exec name change, PID reuse and
     // periodically for idle processes. Keep labels only, never paths or argv.
     static NSDictionary *last,*labels;
@@ -221,11 +221,16 @@ static NSDictionary *processes(BOOL inspect, long long since){
     int *pids=calloc(capacity,sizeof(int));
     if(!pids)return @{};
     int count=proc_listallpids(pids,capacity*sizeof(int));
+    int denied=0,kernelDenied=0;
     NSMutableArray *busy=[NSMutableArray new];
     for(int i=0;i<count&&i<capacity;i++){
         int pid=pids[i];
         struct rusage_info_v4 u={0};
-        if(pid<=0||proc_pid_rusage(pid,RUSAGE_INFO_V4,(rusage_info_t*)&u))continue;
+        if(pid<0)continue;
+        if(proc_pid_rusage(pid,RUSAGE_INFO_V4,(rusage_info_t*)&u)){
+            if(errno==EPERM||errno==EACCES){denied++;if(!pid)kernelDenied=1;}
+            continue;
+        }
         NSString *key=[NSString stringWithFormat:@"%d-%llu",pid,u.ri_proc_start_abstime];
         struct proc_bsdshortinfo b={0};
         BOOL gotInfo=proc_pidinfo(pid,PROC_PIDT_SHORTBSDINFO,0,&b,sizeof(b))==sizeof(b);
@@ -237,7 +242,7 @@ static NSDictionary *processes(BOOL inspect, long long since){
             exe=cached[1];app=cached[2];nextLabels[key]=cached;
         }else{
             char name[256]={0},buf[PROC_PIDPATHINFO_MAXSIZE]={0};
-            if(proc_name(pid,name,sizeof(name)-1)<=0)continue;
+            if(proc_name(pid,name,sizeof(name)-1)<=0){if(!pid)strcpy(name,"kernel_task");else if(!comm.length)continue;else strlcpy(name,comm.UTF8String,sizeof(name));}
             exe=[NSString stringWithUTF8String:name];if(!exe.length)continue;
             NSString *path=proc_pidpath(pid,buf,sizeof(buf))>0?[NSString stringWithUTF8String:buf]:nil;
             app=path.length?bundleName(path):@"";
@@ -273,6 +278,10 @@ static NSDictionary *processes(BOOL inspect, long long since){
         if([owner isEqual:@"agy"])owner=@"Antigravity CLI";
         values[e[@"key"]]=@[owner,e[@"b"],e[@"name"],relation,e[@"mem"],e[@"hint"]?:@[],e[@"pid"]];
     }
+    visibility[@"seen"]=@(MAX(0,MIN(count,capacity)));
+    visibility[@"read"]=@(values.count);
+    visibility[@"denied"]=@(denied);
+    visibility[@"kernelDenied"]=@(kernelDenied);
     labels=nextLabels;last=values;
     return values;
 }
@@ -300,6 +309,8 @@ static NSDictionary *reading(BOOL fresh, BOOL inspect, long long since){
     long long t=now();
     NSMutableArray *internal=[NSMutableArray new],*other=[NSMutableArray new];
     for(NSDictionary *d in all){if([d[@"internal"] boolValue])[internal addObject:d];else [other addObject:d];}
-    return @{@"type":@"sample",@"t":@(t),@"drives":internal,@"other":other,@"mem":memorySummary(),@"system":systemContext(),
-             @"procs":processes(inspect,since),@"ticks":@(mach_absolute_time())};
+    NSMutableDictionary *visibility=[NSMutableDictionary new];
+    NSDictionary *processSample=processes(inspect,since,visibility);
+    return @{@"visibility":visibility,@"type":@"sample",@"t":@(t),@"drives":internal,@"other":other,@"mem":memorySummary(),@"system":systemContext(),
+             @"procs":processSample,@"ticks":@(mach_absolute_time())};
 }

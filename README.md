@@ -14,30 +14,27 @@ When the write counter jumps, I want to know what was running. Was an AI tool bu
 
 [Published versions](https://github.com/jason840709/Mac-SSD-Wear/releases) · [Build from source](DEVELOPMENT.md)
 
-![Overview showing writes over the past hour, 24 hours, current boot and SSD lifetime](assets/overview-en.png)
-
 ## Tracing a write spike
 
 1. Hover over a point in **Overview** to see the average write rate for that interval. Select the point to inspect the processes.
-2. In **Disk writers**, choose a time range and filter apps by category. The drive graph covers the internal SSD. The app list includes identified writes on **all drives**, even external ones. Subtracting these totals can be misleading.
-3. **App samples** includes process details. **macOS history** shows the app groups retained by the system. Availability varies by Mac.
+2. In **Disk writers**, choose an interval. The chart and list sum the same process writes across all drives. Select AI, App, macOS or Other to narrow both.
+3. Check how much time the app recorded. Compare the drive and process counters to see which recorded more and by how much.
+4. Compare swap activity and kernel writes for the same period. **macOS history** can reveal background services. Kernel writes may include work done on behalf of apps, so they appear separately.
 
 ## The menu bar light
 
-<p align="center">
-  <img src="assets/menu-en.png" width="368" alt="Menu bar panel showing drive, RAM and swap use">
-</p>
-
-| Light | Latest sample |
+| Light | Current load |
 | --- | --- |
-| Green | No new swap-outs. Apps can still write to the SSD. |
-| Orange | New swap-outs. The last minute’s total is below the alert threshold. |
-| Red | New swap-outs. The last minute’s total reached the threshold, 384 MB by default. |
-| Gray | Paused or waiting for two comparable readings. |
+| Green | Normal. Brief writes or swap-outs when you open or close an app do not trigger an alert on their own. |
+| Orange | Elevated memory pressure, frequent swap-outs or sustained SSD writes. |
+| Red | Critical memory pressure, heavy swapping in both directions or sustained heavy SSD writes. Open the panel to see which apps were writing. |
+| Gray | Tracking is paused or the app is waiting for readings. |
+
+**A white dot** marks an event you haven't reviewed. Open the menu bar panel and select **New event** or **Last event** to see the writers and memory changes at the time. The record stays available after the light turns green.
+
+**Recent activity** ranks apps by the amount they wrote in the last five minutes. The panel refreshes disk readings every three seconds. If tracking just started, the panel shows how much time it covers. Process totals cover all drives. The panel lists internal SSD writes separately.
 
 For memory and swap, 1 MB represents 1,048,576 bytes. When macOS swaps out, it moves some data from RAM to the startup disk. The outer ring shows RAM usage. The inner ring shows the share of allocated swap space in use. macOS adjusts that allocation, and swap files can remain in use after the light turns green. [Apple’s memory guide](https://support.apple.com/guide/activity-monitor/actmntr1004/mac)
-
-All screenshots use simulated data.
 
 ## Install
 
@@ -50,8 +47,8 @@ Open **Settings → Language** for English, Traditional Chinese or the system de
 ## Writes, alerts and health
 
 - **Writes** since boot come from macOS drive counters. The last hour and the last 24 hours require earlier readings. The app labels partial coverage. The drive controller reports lifetime writes.
-- **Alert history** keeps each new threshold crossing. Notifications are limited to one per type per hour. RAM snapshots and disk writes have separate timestamps. Memory use alone cannot identify the cause of a swap-out.
-- **SSD health** reads wear from NVMe SMART and identifies the computer, storage capacity and NAND vendor when available. The proportional projection is a what-if calculation. It cannot establish rated endurance or predict a failure date. See [methods and public observations](HARDWARE.md).
+- **Alert history** keeps up to 100 records. When orange turns red, the same record updates. A new episode after recovery gets a new record. Red notifications are limited to one per hour.
+- **SSD health** shows rated TBW or a clearly labeled unofficial estimate. [Methods and reference readings](HARDWARE.md)
 
 ## Privacy
 

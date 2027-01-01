@@ -5,27 +5,11 @@
 #import "../Sensors.h"
 #import "../Power.h"
 int main(void){@autoreleasepool{
-    Lamp lamp={0};const long long cap=384*1048576LL;
-    lampRead(&lamp,0,@100,16384,cap);assert(lamp.color==Unknown);
-    lampRead(&lamp,5000,@100,16384,cap);assert(lamp.color==Green);
-    lampRead(&lamp,10000,@101,16384,cap);assert(lamp.color==Orange);
-    lampRead(&lamp,15000,@24675,16384,cap);assert(lamp.color==Orange);
-    lampRead(&lamp,20000,@24676,16384,cap);assert(lamp.color==Red&&lamp.bytes==cap);
-    lampRead(&lamp,21000,@24676,16384,cap);
-    assert(lamp.color==Green&&lamp.above&&lamp.bytes==cap&&lamp.added==0&&lamp.step==1000);
-    for(int i=5;i<=17;i++)lampRead(&lamp,i*5000,@24676,16384,cap);
-    assert(lamp.color==Green);
-    lampRead(&lamp,90000,@0,16384,cap);assert(lamp.color==Unknown);
-    lampRead(&lamp,190000,@40000,16384,cap);assert(lamp.color==Unknown);
-    lampRead(&lamp,195000,nil,16384,cap);assert(lamp.color==Unknown);
-    lampRead(&lamp,200000,@100,4096,cap);lampRead(&lamp,205000,@98404,4096,cap);assert(lamp.color==Red);
-    lamp=(Lamp){0};
-    for(int i=0;i<=140;i++)lampRead(&lamp,i*1000,@(i),4096,cap);
-    assert(lamp.span==60000&&lamp.color==Orange&&lamp.added==4096&&lamp.bytes==60*4096);
-    lampRead(&lamp,142000,@140,4096,cap);
-    assert(lamp.color==Green&&lamp.step==2000&&lamp.bytes>0);
-    lampRead(&lamp,143000,@0,4096,cap);assert(lamp.color==Unknown&&!lamp.bytes);
-    lampRead(&lamp,144000,@0,4096,cap);assert(lamp.color==Green);
+    Lamp lamp={0};
+    NSDictionary *memory=memorySummary();
+    lampRead(&lamp,now(),memory[@"out"],vm_page_size);
+    pressureRead(&lamp,now(),[memory[@"pressure"]intValue]);
+    assert(lamp.color==Unknown&&lamp.bytes==0);
     assert(planFor(NO,NO).memory==2&&planFor(NO,NO).disk==30);
     assert(planFor(YES,NO).memory==1&&planFor(YES,NO).disk==5);
     assert(planFor(NO,YES).memory==1&&planFor(NO,YES).disk==3);

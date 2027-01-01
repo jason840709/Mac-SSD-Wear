@@ -8,31 +8,15 @@ bash build.command
 
 The default output is `dist/Mac SSD Wear.app`. Pass an empty output directory as the first argument for another build. The script creates an ad hoc signature and verifies both architectures.
 
-## Tests
+## Live verification
 
-```sh
-bash tests/run.sh
-```
+Run the production app in Traditional Chinese with its existing history. With the main window open, bash tests/run.sh uses macOS Accessibility to press the time and category controls and read the visible amounts. It requires Node.js, Python 3 and the Mac toolchain. It does not launch a second app or generate records. In Disk writers, compare the chart total with the sum of visible process rows and the corresponding time buckets, allowing for display rounding. Check both data sources, every period and each category. Compare results at the same update time. Identical totals can be correct when extending the date range adds no observations. Check the coverage label and earliest actual reading.
 
-These checks require Node.js 20 or later for the JavaScript tests and Apple's compiler for the native tests. Node is unnecessary when running the app. The tests cover missing samples, sleep and pause gaps, clock changes, internal and external drives, process identity, storage, swap thresholds, wear history and localization.
-
-The optional integration test launches a separate app with its own records. It uses live Mac statistics, checks both languages, opens the information windows and operates the menu bar panel. Run it from a new empty test directory on your internal disk.
-
-```sh
-bash build.command "$PWD/qa" --qa
-cd qa
-"./Mac SSD Wear QA.app/Contents/MacOS/MacSSDWear"
-```
-
-Pass `--english` to start the test in English. In a separate fresh directory, use `--background-test` to check a small file alert and five minutes of background activity. Test output can contain private device, file and process information. Keep test directories out of version control.
-
-Use `--preview` for synthetic screenshots without querying storage activity. Add `--english` for English. Only QA bundles include the synthetic fixture generator. Launch each test in a fresh directory. The previews exercise both color schemes, graph inspection, all dashboard sections, drill-downs and narrow windows.
-
-Use `--resource-test` for CPU, footprint, write counters and sampling counts in the main window, the popover and five minutes of background operation. The popover appears briefly. Add `--long-check` to extend the background run past the normal half-hour checkpoint. The harness compares getrusage against Mach ticks converted with mach_timebase_info. CPU uses one core as 100%. This measures the app process only. WebKit helpers and physical NAND writes are outside its scope.
+Keep real screenshots and database extracts private. Do not use the earlier fixture or isolated QA runner to approve a release.
 
 ## Project layout
 
-- `main.m` manages the AppKit window, menu, WebKit bridge, notifications, login items and folder events. `Language.h` selects the native language. `QuickPanel.h` and `Lamp.h` implement the popover, adaptive sampling intervals and swap indicator.
+- `main.m` manages the AppKit window, menu, WebKit bridge, notifications, login items and folder events. `Language.h` selects the native language. `QuickPanel.h` and `Lamp.h` implement the popover, adaptive sampling intervals and memory pressure tracking.
 - `Sensors.h` and `smart.h` read block-device counters, NVMe health, memory statistics and processes. Process writes cover all drives. The app uses a local digest of device metadata to avoid joining wear readings from different SSDs.
 - `Power.h` reads retained PowerLog statistics when available. This is an undocumented, version-dependent macOS data source. The app can still collect its own samples when system history is missing.
 - `Store.h` saves SQLite checkpoints. New installations use `~/Library/Application Support/Mac SSD Wear/`. An existing `SSD Monitor` data directory with history is reused to keep earlier records available. Quit the old app before opening the new one.
@@ -41,17 +25,42 @@ Use `--resource-test` for CPU, footprint, write counters and sampling counts in 
 
 ## Interpreting the data
 
-The drive capacity shown by the controller can differ from the size of the startup volume. The app reads IOBlockStorageDriver byte counters and uses saved checkpoints on the same drive set and boot. It keeps minute aggregates for the moving boundary of recent windows, then drops those details after about 25 hours. Older hourly records remain usable. An interrupted session can provide a total from two drive readings even when no program breakdown is available. Explicit pauses, a counter reset and a device change break the comparison.
+The drive capacity shown by the controller can differ from the size of the startup volume. The app reads IOBlockStorageDriver byte counters and uses saved checkpoints on the same drive set and boot. It keeps minute aggregates for the moving boundary of recent windows, then drops those details after about 25 hours. Older hourly records remain usable. The overview, writer view and write alerts use observed intervals. The since-boot and lifetime totals are separate hardware and system counters. Explicit pauses, a counter reset and a device change break the comparison.
 
-The light uses the delta in swap-out pages over the latest sample. A positive delta is compared against a rolling total of up to 60 seconds. A quiet sample clears the color immediately. Each crossing of the minute threshold records one event. A fresh crossing requires the minute total to fall below the threshold first. Notifications are throttled separately. RAM, compressed memory and swap follow macOS binary memory units. Drive and file totals use decimal bytes. Swap-out estimates measure pages and may differ from bytes written by the drive.
+## How the light works
 
-| View | Memory and light | SSD and processes |
+The app reads macOS memory pressure and tracks swap traffic separately from writes to the internal SSD. A high RAM percentage or a large swap file alone never triggers an alert. These are app defaults. They flag work worth checking and do not measure interface latency.
+
+| Signal | Orange | Red |
+| --- | --- | --- |
+| Pressure | Warning for 30 seconds | Critical for 30 seconds |
+| Swap | Repeated swap-outs totaling at least 384 MB in a minute | Orange swap activity plus a minute of elevated pressure and repeated swap-ins totaling at least 96 MB |
+| Internal SSD | 10 MB/s over one minute | 20 MB/s over three minutes and at least 15 MB/s in the latest minute |
+| One process | 5 MB/s over five minutes | 10 MB/s over five minutes |
+
+The SSD rule requires activity in the latest reading and at least 75% of each interval. The process rule checks for steady writes from both the process and the internal drive. It requires continuous process coverage and other drives totaling at most 10% of internal writes. The process counters still cover all drives. The app cannot assign individual blocks to an app.
+
+The light waits for 30 seconds of relief after orange or 60 seconds after red. A new event saves the observed interval, writers and memory use. An escalation to red updates the record. The live panel continues to roll forward independently. In Alert history, the steady writer view searches the last 24 hours of complete, consecutive minute records. It never creates retrospective alerts.
+
+Hourly and daily totals only add a log entry. A new entry requires a drop below 90% of the configured limit, a full hour since the last high reading for hourly totals, or a new calendar day for daily totals.
+
+Memory and swap use binary units. Disk and file sizes use decimal units. Swap estimates count pages. The controller counts bytes written to the device.
+
+### Live checks
+
+After an event, open the panel, note the interval and writers, switch to recent activity and return to the event. Check again after at least two disk updates and after a normal restart. Open a steady writer record and verify that the detail view uses the same minutes, process and amount. Check a quiet interval as well. If no red event occurs, leave that path unverified.
+
+The design draws on [research on false alarms and verification](https://pubmed.ncbi.nlm.nih.gov/25224606/), [Prometheus alert timing](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/) and [Google's use of short and long windows](https://sre.google/workbook/alerting-on-slos/). The numerical thresholds above are engineering choices for this app.
+
+## Sampling intervals
+
+| View | Memory | SSD and processes |
 | --- | --- | --- |
 | Menu bar panel | 1 s | 3 s |
 | Main window | 1 s | 5 s |
 | Hidden, minimized or closed | 2 s | 30 s |
 
-Timers are approximate. Health updates about every five minutes and system history about every four hours. Manual refresh, wake and red events can request earlier samples. The app releases the main WebKit view when the window closes. Scheduling was informed by the separate [memory](https://github.com/exelban/stats/blob/v3.1.6/Modules/RAM/readers.swift) and [disk](https://github.com/exelban/stats/blob/v3.1.6/Modules/Disk/readers.swift) readers in Stats.
+Timers are approximate. Signs of heavy load shorten the background disk interval to five seconds. Health updates about every five minutes and system history about every four hours. Manual refresh and wake can request earlier samples. The app releases the main WebKit view when the window closes. Scheduling was informed by the separate [memory](https://github.com/exelban/stats/blob/v3.1.6/Modules/RAM/readers.swift) and [disk](https://github.com/exelban/stats/blob/v3.1.6/Modules/Disk/readers.swift) readers in Stats.
 
 The 14-day average of internal writes requires three previous days with at least 95% coverage each. A drive's time to 100% estimated wear is extrapolated only after 30 days, readings on 10 distinct dates and an increase of at least two percentage points. If the user enters a rated write limit, the app can estimate time to that limit from cumulative drive readings spanning at least seven days. Both projections assume a steady workload. Neither predicts a hardware failure.
 

@@ -18,7 +18,9 @@ static NSWindow *window;
 static NSPanel *infoPanel;
 static NSDictionary *pendingDraft,*pendingSample;
 static WKWebView *web;
-static BOOL wantsRange,wantsMemory,redEpisode;
+static BOOL wantsRange,wantsMemory;
+static NSDictionary *loadState;
+static NSNumber *pendingEvent;
 #ifdef QA
 static int qaFullCount,qaMemoryCount,qaSaveCount;
 #endif
@@ -28,13 +30,13 @@ static JSContext *js;
 static NSDictionary *model,*prefs;
 static NSString *folder,*pendingPage,*feedback;
 static FSEventStreamRef stream;
-static BOOL captureRed,ready,running,busy,loading,saveFailed,locked,sleeping,finished,notificationDenied;
+static BOOL ready,running,busy,loading,saveFailed,locked,sleeping,finished,notificationDenied;
 static long long since,lastRead,lastSmart,lastImport;
 static int generation=0,importGeneration=0;
 static Lamp lamp;
 static NSDictionary *liveMemory;
 static NSTimer *pulse;
-static long long lastHints,redAt;
+static long long lastHints;
 static SamplingPlan currentPlan(void);
 static void reschedule(void);
 static dispatch_queue_t worker;
@@ -42,6 +44,14 @@ static NSDictionary *sendPacket(NSDictionary *p);
 static void sample(BOOL manual);
 static void refreshPower(void);
 static void updateLamp(void);
+static void presentLoad(void);
+static JSValue *displayName;
+static NSString *writerTitle(NSString *key){
+    if(!key.length||!displayName)return key;
+    JSValue *label=[displayName callWithArguments:@[key]];
+    return label.isString?label.toString:key;
+}
+static NSString *statusTitle(void);
 static void render(void);
 #import "QuickPanel.h"
 static void evaluate(NSString *fn,NSDictionary *arg);
@@ -63,6 +73,12 @@ static void supplyIcons(NSArray *keys){
 static NSString *resource(NSString *name){
     return [NSString stringWithContentsOfFile:[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:name] encoding:NSUTF8StringEncoding error:NULL];
 }
+// Share the process catalogue with the native popover, even without WebKit.
+static void loadWriterNames(void){
+    NSString *program=[NSString stringWithFormat:@"(function(nativeEnglish){%@\n%@\nreturn k=>bio(k).title;})",resource(@"language.js"),resource(@"sources.js")];
+    JSValue *factory=[js evaluateScript:program];
+    displayName=[factory callWithArguments:@[@(useEnglish)]];
+}
 static NSString *dashboard(void){
     NSString *html=resource(@"dashboard.html");
     return useEnglish?[html stringByReplacingOccurrencesOfString:@"lang=\"zh-Hant-TW\"" withString:@"lang=\"en\""]:html;
@@ -78,7 +94,9 @@ static BOOL mainVisible(void){
     return web&&window.visible&&!window.miniaturized&&!NSApp.hidden;
 }
 static SamplingPlan currentPlan(void){
-    return planFor(mainVisible(),quickPanel.shown&&quickPanel.contentViewController.view.window.visible);
+    SamplingPlan plan=planFor(mainVisible(),quickPanel.shown&&quickPanel.contentViewController.view.window.visible);
+    if([loadState[@"fast"]boolValue]||lamp.warningStart)plan.disk=MIN(plan.disk,5);
+    return plan;
 }
 static void reschedule(void){
 #ifdef QA
@@ -99,7 +117,7 @@ static NSDictionary *lampModel(BOOL chart){
         Mark a=lamp.samples[i-1],b=lamp.samples[i];
         [changes addObject:@[@(a.t),@(b.t),@((b.pages-a.pages)*vm_page_size)]];
     }
-    return @{@"level":@(lamp.color),@"text":running?lampText(lamp.color):UI(@"已暫停監測",@"Paused"),
+    return @{@"level":@(lamp.color),@"text":statusTitle(),@"reason":loadState[@"reason"]?:@"",
              @"memory":liveMemory?:@{},@"points":changes,@"every":@(plan.memory),@"diskEvery":@(plan.disk),
              @"added":@(lamp.added),@"step":@(lamp.step),@"bytes":@(lamp.bytes),@"seconds":@(llround(lamp.span/1000.)),@"red":prefs[@"red"]?:@384};
 }
@@ -121,9 +139,10 @@ static void render(void){
     }
 #endif
     if(pendingDraft){v[@"draft"]=pendingDraft;pendingDraft=nil;}
+    if(pendingEvent){v[@"eventID"]=pendingEvent;pendingEvent=nil;}
     if(pendingPage)v[@"jump"]=pendingPage;
-    if(pendingSource){
-        v[@"writer"]=pendingSource;
+    if(pendingSource||pendingSample){
+        if(pendingSource)v[@"writer"]=pendingSource;
         if(pendingSample)v[@"writerSample"]=pendingSample;
         pendingSample=nil;pendingSource=nil;
     }
@@ -186,6 +205,13 @@ static NSDictionary *sendPacket(NSDictionary *packet){
 #endif
     if(!p[@"t"])p[@"t"]=@(now());
     p[@"english"]=@(useEnglish);
+    p[@"panel"]=@(quickPanel.shown||[p[@"type"]isEqual:@"peek"]);
+    if([p[@"type"]isEqual:@"sample"]){
+        long long time=[p[@"t"]longLongValue];
+        p[@"pageSize"]=@(vm_page_size);
+        p[@"warningMs"]=@(lamp.warningStart?MAX(0,time-lamp.warningStart):0);
+        p[@"criticalMs"]=@(lamp.criticalStart?MAX(0,time-lamp.criticalStart):0);
+    }
     BOOL show=mainVisible()||[p[@"type"] isEqual:@"display"]||[p[@"type"] isEqual:@"query"];
     p[@"hidden"]=@(!show&&!quickPanel.shown&&![p[@"type"] isEqual:@"peek"]);
     p[@"compact"]=@(!show&&![p[@"hidden"] boolValue]);
@@ -208,9 +234,27 @@ locked=YES;running=NO;stopWatch();render();return nil;}
     BOOL changed=running!=[r[@"enabled"] boolValue]||![folder isEqual:r[@"folder"]];
     running=[r[@"enabled"] boolValue];folder=r[@"folder"];prefs=r[@"cfg"];
     if(changed||[p[@"type"] isEqual:@"clear"])watch();
+    if(r[@"load"]){loadState=r[@"load"];presentLoad();}
     if([r[@"notice"] isKindOfClass:NSString.class])notify(r[@"notice"]);
     if(r[@"view"]){model=r[@"view"];render();}
     return r;
+}
+static NSString *statusTitle(void){
+    if(!running)return UI(@"已暫停監測",@"Paused");
+    if(!lamp.color)return UI(@"讀取中",@"Checking");
+    if([loadState[@"recovering"]boolValue])return UI(@"負載回落中",@"Load easing");
+    return loadState[@"text"]?:UI(@"讀取中",@"Checking");
+}
+static void presentLoad(void){
+    lamp.color=running&&!sleeping?(LampColor)[loadState[@"level"]intValue]:Unknown;
+    if(statusDot.level!=lamp.color){statusDot.level=lamp.color;statusDot.needsDisplay=YES;}
+    BOOL unread=[loadState[@"unread"]boolValue];
+    if(statusDot.unread!=unread){statusDot.unread=unread;statusDot.needsDisplay=YES;}
+    NSString *text=statusTitle();
+    if(![item.button.toolTip isEqual:text]){
+        item.button.toolTip=text;
+        [item.button setAccessibilityLabel:[@"Mac SSD Wear · " stringByAppendingString:text]];
+    }
 }
 static void updateLamp(void){
     long long t=now();
@@ -220,29 +264,16 @@ static void updateLamp(void){
 #ifdef QA
         qaMemoryCount++;
 #endif
-        lampRead(&lamp,t,liveMemory[@"out"],vm_page_size,[prefs[@"red"] unsignedLongLongValue]*1048576ULL);
+        lampRead(&lamp,t,liveMemory[@"out"],vm_page_size);
+        pressureRead(&lamp,t,[liveMemory[@"pressure"]intValue]);
     }
-    NSString *txt=running?lampText(lamp.color):UI(@"已暫停監測",@"Paused");
-    if(statusDot.level!=lamp.color){statusDot.level=lamp.color;statusDot.needsDisplay=YES;}
+    if(lastRead&&(t<lastRead||t-lastRead>45000))loadState=nil;
+    presentLoad();
     if(quickPanel.shown)quickPanel.contentViewController.view.needsDisplay=YES;
-    NSString *line=lamp.color?[NSString stringWithFormat:UI(@"%@ · 最近 %.0f 秒 %@",@"%@ · %.0f s · %@"),txt,lamp.step/1000.,ramAmount(lamp.added)]:txt;
-    if(![item.button.toolTip isEqual:line]){
-        item.button.toolTip=line;
-        [item.button setAccessibilityLabel:[@"Mac SSD Wear · " stringByAppendingString:line]];
-    }
-    // One snapshot per threshold crossing, even if writes stop and restart
-    // several times while the minute total is still above the limit.
-    if(lamp.color==Red&&!redEpisode){
-        redEpisode=YES;
-        sendPacket(@{@"type":@"red",@"t":@(t),@"seconds":@(llround(lamp.span/1000.)),
-                     @"span":@(lamp.span),@"bytes":@(lamp.bytes),@"limit":prefs[@"red"]?:@384,
-                     @"mib":@(llround(lamp.bytes/1048576.))});
-        captureRed=YES;redAt=t;sample(NO);
-    }else if(redEpisode&&!lamp.above){redEpisode=NO;sendPacket(@{@"type":@"green"});}
     if(mainVisible())evaluate(@"paintLamp",lampModel(wantsMemory));
 }
 static void restart(void){
-    generation++;captureRed=NO;lastRead=0;lastSmart=0;lastHints=0;lamp=(Lamp){0};updateLamp();reschedule();
+    generation++;lastRead=0;lastSmart=0;lamp=(Lamp){0};loadState=nil;updateLamp();reschedule();
 }
 static void sample(BOOL manual){
 #ifdef QA
@@ -251,7 +282,7 @@ static void sample(BOOL manual){
     if(!running||busy||sleeping||locked||finished)return;
     int seq=generation;busy=YES;
     BOOL fresh=manual||now()-lastSmart>=300000||now()<lastSmart;
-    BOOL inspect=[prefs[@"hints"] boolValue]&&(manual||captureRed||now()-lastHints>=14500||now()<lastHints);
+    BOOL inspect=[prefs[@"hints"] boolValue]&&(manual||now()-lastHints>=14500||now()<lastHints);
     if(inspect)lastHints=now();
     long long previous=lastRead;
     dispatch_async(worker,^{@autoreleasepool{
@@ -263,13 +294,7 @@ static void sample(BOOL manual){
 #ifdef QA
             qaFullCount++;
 #endif
-            if(captureRed&&lastRead<redAt){
-                sendPacket(packet);sample(NO);return;
-            }
-            if(captureRed){
-                captureRed=NO;
-                NSMutableDictionary *snap=[packet mutableCopy];snap[@"capture"]=@YES;sendPacket(snap);
-            }else sendPacket(packet);
+            sendPacket(packet);
         });
     }});
 }
@@ -363,7 +388,7 @@ static void message(NSString *title,NSString *details){
     NSString *choice=request[@"value"];
     if(![choice isKindOfClass:NSString.class]||![@[@"auto",@"en",@"zh-Hant"] containsObject:choice])return;
     [infoPanel close];if(quickPanel.shown)[quickPanel close];quickPanel=nil;
-    chooseLanguage(choice);
+    chooseLanguage(choice);loadWriterNames();
 #ifndef QA
     [NSUserDefaults.standardUserDefaults setObject:choice forKey:@"Language"];
 #endif
@@ -404,6 +429,7 @@ static void message(NSString *title,NSString *details){
         NSViewController *vc=[NSViewController new];vc.view=[[SSDPeek alloc]initWithTarget:self];
         quickPanel.contentViewController=vc;quickPanel.contentSize=vc.view.frame.size;
     }
+    [(SSDPeek*)quickPanel.contentViewController.view prepare];
     sendPacket(@{@"type":@"peek"});
     [(SSDPeek*)quickPanel.contentViewController.view refresh];
     [quickPanel showRelativeToRect:item.button.bounds ofView:item.button preferredEdge:NSRectEdgeMinY];
@@ -424,10 +450,24 @@ static void message(NSString *title,NSString *details){
 -(void)openDrive:(id)sender {pendingPage=@"health";[self show:nil];}
 -(void)openLive:(id)sender {pendingPage=@"live";[self show:nil];}
 -(void)openOverview:(id)sender {pendingPage=@"home";[self show:nil];}
+-(void)openEvent:(id)sender{
+    SSDPeek *panel=(SSDPeek*)quickPanel.contentViewController.view;
+    if(!panel.eventMode&&panel.shownData){
+        pendingSample=panel.shownData;pendingPage=@"live";[self show:nil];return;
+    }
+    NSDictionary *prior=model[@"prior"];
+    if([prior isKindOfClass:NSDictionary.class]){
+        pendingEvent=prior[@"t"];
+        pendingPage=@"alerts";
+        [self show:nil];
+    }else{pendingPage=@"alerts";[self show:nil];}
+}
 -(void)openWriter:(NSButton*)sender {
-    // Preserve the clicked interval during WebKit startup and new samples.
-    pendingSample=[model[@"last"]isKindOfClass:NSDictionary.class]?model[@"last"]:nil;
-    pendingSource=sender.identifier;pendingPage=@"live";[self show:nil];
+    SSDPeek *panel=(SSDPeek *)quickPanel.contentViewController.view;
+    if(panel.eventMode){[self openEvent:nil];return;}
+    NSDictionary *shot=panel.shownData;
+    if(![shot isKindOfClass:NSDictionary.class])return;
+    pendingSample=shot;pendingSource=sender.identifier;pendingPage=@"live";[self show:nil];
 }
 -(void)show:(id)sender {
     if(quickPanel.shown)[quickPanel close];
@@ -514,6 +554,9 @@ static void message(NSString *title,NSString *details){
         }
         return;
     }
+    if([op isEqual:@"reviewed"]&&[m[@"at"]isKindOfClass:NSNumber.class]){
+        sendPacket(@{@"type":op,@"at":m[@"at"]});return;
+    }
     if([op isEqual:@"brandMenu"]){[self brandMenu:nil];return;}
     if([op isEqual:@"language"]){[self applyLanguage:m];return;}
     if([op isEqual:@"ready"]){
@@ -527,7 +570,7 @@ static void message(NSString *title,NSString *details){
         NSDictionary *out=sendPacket(@{@"type":op,@"id":m[@"id"],@"date":m[@"date"],@"tbw":m[@"tbw"]});
         feedback=[out[@"skip"] boolValue]||saveFailed?UI(@"未能儲存，請確認裝置和輸入值。",@"Could not save. Check the drive and the values you entered."):UI(@"已儲存這顆 SSD 的資料",@"Drive settings saved");render();
     }
-    else if([op isEqual:@"snapshot"]){
+    else if([op isEqual:@"snapshot"]||[op isEqual:@"eventSnapshot"]){
         NSDictionary *r=[[js[@"monitorEvent"] callWithArguments:@[@{@"type":op,@"at":m[@"at"]?:@0}]] toDictionary];
         if(r)evaluate(@"openSnapshot",r);
     }
@@ -594,7 +637,7 @@ static void message(NSString *title,NSString *details){
     NSDictionary *store=localFolder(dir.stringByDeletingLastPathComponent)&&(![NSFileManager.defaultManager fileExistsAtPath:dir]||localFolder(dir))?loadStore(dir):nil;
     js=[JSContext new];
     [js evaluateScript:resource(@"endurance.js")];
-    [js evaluateScript:resource(@"engine.js")];
+    [js evaluateScript:resource(@"engine.js")];loadWriterNames();
 #ifdef QA
     previewMode=[NSProcessInfo.processInfo.arguments containsObject:@"--preview"];
     NSDictionary *fixture=nil;
@@ -638,8 +681,8 @@ static void message(NSString *title,NSString *details){
     if(previewMode){
         for(NSDictionary *packet in fixture[@"packets"])sendPacket(packet);
         liveMemory=fixture[@"mem"];
-        lampRead(&lamp,previewTime-60000,@100,16384,384*1048576ULL);
-        for(int i=1;i<=60;i++)lampRead(&lamp,previewTime-60000+1000*i,@(i<5?100:2178),16384,384*1048576ULL);
+        lampRead(&lamp,previewTime-60000,@100,16384);
+        for(int i=1;i<=60;i++)lampRead(&lamp,previewTime-60000+1000*i,@(i<5?100:2178),16384);
         [self show:nil];runQA(self);return;
     }
 #endif

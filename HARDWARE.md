@@ -9,7 +9,7 @@
 | 耗損百分比 | SSD 控制器依使用狀況估計耗損，透過 [NVMe SMART](https://learn.microsoft.com/en-us/windows/win32/api/nvme/ns-nvme-nvme_health_info_log) 的 Percentage Used 欄位回報。讀數可以超過 100%。 |
 | 累計寫入 | SMART 的 Data Units Written 乘以 512,000 位元組，代表主機交給控制器的累計資料量。 |
 | SMART 重大警告 | Critical Warning 旗標涵蓋備援空間、溫度和可靠度等狀況。媒體與資料完整性錯誤次數另列。沒有警告仍應定期備份。 |
-| 額定總寫入量（TBW） | 以原廠明列的耐用度規格為準。目前查不到 Apple 針對這些內建 SSD 公開的額定 TBW。若手上有原廠文件，可以為這顆 SSD 手動輸入。 |
+| 可寫入總量（TBW） | 原廠額定值、自行填寫的數值或非官方估算。 |
 
 以 M3 MacBook Air 為例，Apple 的[技術規格](https://support.apple.com/zh-tw/118551)列出可選容量。[拆機資料](https://www.ifixit.com/News/116077/everything-you-need-to-know-before-you-fix-a-macbook)顯示這類 MacBook 的儲存晶片焊在主機板上。程式從系統讀出機型和晶片，查看內建 SSD 的控制器有沒有提供 NAND 廠牌、類型與代號。這些欄位未必每台都有。
 
@@ -17,13 +17,17 @@
 
 ## 試算方法
 
+健康度頁優先顯示原廠額定 TBW。沒有對應規格時，若已手動填寫就顯示該值，否則直接顯示非官方估算。優先以本機累計寫入量除以耗損比例。耗損低於 2% 或本機讀數不全時，改用同型號、同容量 SSD 的公開讀數，僅採計耗損 2% 到 99% 的樣本，逐筆換算後取中位數。沒有可用樣本的 Apple 內建 SSD，暫以磁碟容量的 3,000 倍粗估。
+
+[Samsung 原廠保固規格](https://semiconductor.samsung.com/consumer-storage/support/warranty/) · [容量估算來源](https://eclecticlight.co/2026/02/26/how-long-will-my-macs-ssd-last/)
+
 **累計寫入量試算**用目前的累計寫入量除以耗損比例。假設寫入 80 TB 時顯示 4%，且往後每寫入相同的資料量都造成相同耗損，則耗損達 100% 時約累計寫入 2,000 TB。如果讀數只多一格、顯示 5%，答案就會變成 1,600 TB。這個例子說明整數讀數有多敏感。兩個數值不構成信賴區間。程式只在耗損 2% 到 99%、且有累計寫入量時顯示這項試算。
 
 **剩餘年限**需要持續追蹤同一顆 SSD。第一次與最近一次讀數須相隔至少 30 天，其中至少有 10 個不同的日期留下讀數，且耗損增加至少 2 個百分點。程式依這段期間平均每天增加的耗損，換算到 100% 還要多久。這些是本程式採用的顯示條件。實際負載會改變，無法用來預測故障日期。
 
 ## 公開實測對照
 
-以下只收錄能核對 SSD 型號、累計主機寫入量和耗損百分比的讀數。先比對容量和 SSD 型號，再把機型與晶片相符的紀錄排在前面。沒有提供電腦機型的紀錄會另外標示。這些讀數取自使用中的個別裝置，不代表已寫到故障。速度測試和缺乏原始資料的轉述不列入。讀數不參與個人裝置的壽命估算。
+以下只收錄能核對 SSD 型號、累計主機寫入量和耗損百分比的讀數。先比對容量和 SSD 型號，再把機型與晶片相符的紀錄排在前面。沒有提供電腦機型的紀錄會另外標示。這些讀數取自使用中的個別裝置，不代表已寫到故障。速度測試和缺乏原始資料的轉述不列入。這些讀數只用於備用的 TBW 試算，不用來推算剩餘年限。
 
 | SSD | 機型 / Mac | 容量 / Capacity | 累計寫入 / Host writes | 耗損 / Wear | 來源 / Source |
 | --- | --- | --- | --- | --- | --- |
@@ -43,6 +47,8 @@
 ## Reading the evidence
 
 The controller estimates wear and reports it through the [NVMe SMART health log](https://learn.microsoft.com/en-us/windows/win32/api/nvme/ns-nvme-nvme_health_info_log). A drive can continue operating after 100% wear. The app reads warning flags separately from media errors. Lifetime host writes are Data Units Written multiplied by 512,000 bytes.
+
+SSD health shows the manufacturer’s TBW rating first. If no rating matches, the app uses a manually entered value or shows an unofficial estimate. It divides lifetime writes by reported wear as a fraction. Below 2% wear or when readings are missing, it uses the median projection for matching drives with 2–99% wear. For Apple SSDs without usable samples, it uses 3,000 times the drive capacity as a rough estimate.
 
 The table contains public snapshots, including self-reports. A dash means the Mac model was unavailable. The app matches the drive model and nominal capacity, then prioritizes a matching Mac family and chip. Some model names occur with different NAND suppliers. These records do not establish a failure threshold, an Apple warranty rating or a distribution of lifetimes.
 

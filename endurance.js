@@ -16,6 +16,8 @@ const driveEvidence=(()=>{
     ['Mac Pro','Mac14,8']
  ])for(const id of ids.split(' '))families.set(id,name);
  const references={
+   samsung:'https://semiconductor.samsung.com/consumer-storage/support/warranty/',
+   capacity:'https://eclecticlight.co/2026/02/26/how-long-will-my-macs-ssd-last/',
    airQ:'https://forum.donanimhaber.com/apple-m1-mac-ana-konu--145093090-274',
    airQ512:'https://www.v2ex.com/t/884172',
    baseZ:'https://blog.elvisiky.com/archives/vao0waLq',
@@ -79,7 +81,27 @@ const driveEvidence=(()=>{
    }
    return {years,scenario,days,elapsed,change};
  }
- return {match,forecast,reference:key=>typeof key==='string'&&Object.hasOwn(references,key)?references[key]:null};
+ // Only allow documented retail products with a matching capacity. No OEM
+ // or supplier inference. Keep manual values distinct from verified ratings.
+ function endurance(d,hardware,estimates,manual){
+   const name=(d.name||'').trim().replace(/\s+/g,' ');
+   const samsung=/^Samsung SSD (?:970 EVO(?: Plus)?|980 PRO) (250GB|500GB|1TB|2TB)$/i.exec(name);
+   if(samsung){
+     const gb={'250GB':250,'500GB':500,'1TB':1000,'2TB':2000}[samsung[1].toUpperCase()];
+     if(Math.abs(d.capacity/1e9-gb)<gb*.02)return {kind:'rated',tb:gb*.6,source:'samsung'};
+   }
+   if(Number.isFinite(manual)&&manual>0)return {kind:'manual',tb:manual};
+   if(estimates.scenario)return {kind:'smart',tb:estimates.scenario.total/1e12};
+   if(d.health?.used>=100)return null;
+   const projections=hardware.matches.filter(v=>v.percent>=2&&v.percent<100&&v.tb>0)
+     .map(v=>100*v.tb/v.percent).sort((a,b)=>a-b);
+   const n=projections.length;
+   if(n)return {kind:'peers',tb:(projections[(n-1)>>1]+projections[n>>1])/2,count:n};
+   if(/^APPLE SSD /i.test(name)&&Number.isFinite(d.capacity)&&d.capacity>0)
+     return {kind:'capacity',tb:3000*d.capacity/1e12,source:'capacity'};
+   return null;
+ }
+ return {match,forecast,endurance,reference:key=>typeof key==='string'&&Object.hasOwn(references,key)?references[key]:null};
 })();
 function driveSourceLink(key){return driveEvidence.reference(key)}
 if(typeof module!=='undefined')module.exports=driveEvidence;
